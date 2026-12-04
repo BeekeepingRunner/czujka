@@ -36,13 +36,26 @@ every package against the `integrity` hash in `package-lock.json`, and the CI to
   Docker build). A `postinstall` script runs on every install with our permissions, which is how malicious npm
   releases usually strike (the Shai-Hulud worm, September 2025). No installed package needs one today; a future
   one that does has to be allowed on purpose.
+- **CI checks the npm supply chain before and after `npm ci`** (issue #62):
+  - `frontend/scripts/check-supply-chain.mjs`, run with plain Node before `npm ci`, so no package code runs
+    while checking: `.npmrc` contains only `ignore-scripts=true` (a PR cannot quietly turn scripts back on or
+    point installs at another registry), every package in `package-lock.json` is resolved from
+    `https://registry.npmjs.org/` with a sha512 hash (the hash only proves we get the file the lockfile names,
+    so it must name the real registry), and no package outside a short allowlist (today `fsevents`) declares an
+    install script. The script would not run, but a package that starts shipping one is a classic sign of a
+    hijacked release (case 3), so a person looks first.
+  - `npm audit signatures` after `npm ci`: every installed package carries a valid npm registry signature.
+    Covers case 1 for npm a second time, independent of the lockfile.
+  - `actions/dependency-review-action` on pull requests: fails a PR that adds a runtime or build-time
+    dependency with a known vulnerability advisory. Its documentation does not say whether GitHub's malware
+    advisories are included, so it is not counted as a defence against case 3.
 
 Still under consideration, and not decided here:
 
 - Gradle dependency verification (`gradle/verification-metadata.xml`), case 1 for Maven dependencies. It needs
   the file regenerated on every dependency change. Tracked with PGP signatures in issue #58.
-- Defences against malicious package code that runs at build time, not install time (install-script allowlist
-  check, `npm audit signatures`, isolating local npm runs, and more). Tracked in issue #62.
+- Running the frontend tools on developer machines in a container that sees only `frontend/`, so a malicious
+  package that runs during build, test or the dev server cannot read local credentials. Issue #62.
 
 ## Alternatives considered
 
@@ -51,10 +64,18 @@ Still under consideration, and not decided here:
 - **A longer cooldown (7–14 days):** a little safer, but every update arrives later. 5 days covers how long such
   releases usually stay up.
 - **Pinning by tag only:** what we had. Simple, but it trusts whoever controls the tag at build time.
+- **A behaviour scanner such as Socket:** the only kind of tool that inspects new releases themselves, but an
+  external service with access to the repository. The cooldown already keeps most hijacked releases out.
+- **Blocking network traffic in CI (`step-security/harden-runner`):** the jobs that run npm hold no secrets worth
+  stealing, and it would be one more third-party action to trust.
+- **A third-party audit tool for the install-script and `.npmrc` checks:** ~70 lines of our own code with no
+  dependencies do the same, without adding a package we would have to trust.
 
 ## Consequences
 
 - Updates arrive at least 5 days after release.
+- An update where a package starts declaring an install script fails CI until someone has looked at it and added
+  the package to the allowlist in `check-supply-chain.mjs`, with the reason, in a PR of its own.
 - `ci.yml`, the Dockerfiles and `compose.yaml` are less readable: each reference carries a long hash. The comments
   and tags keep the version visible.
 - More Dependabot PRs: base images are rebuilt often (OS security patches), and every rebuild is now a digest

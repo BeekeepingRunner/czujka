@@ -113,13 +113,19 @@ MapLibre worker is served as JavaScript, that `/api/events` returns events throu
 page, and that there are no console errors or failed requests. So a green CI covers "the map loads" for runtime
 image updates (nginx, JRE, PostGIS) and frontend runtime library updates (MapLibre, React, TanStack Query).
 
+For npm, CI also checks the supply chain (ADR-0006): `frontend/.npmrc` still has only `ignore-scripts=true`, every
+package comes from the npm registry with a sha512 hash, no package outside the allowlist declares an install
+script (`frontend/scripts/check-supply-chain.mjs`), every installed package has a valid registry signature
+(`npm audit signatures`), and the PR adds no dependency with a known vulnerability (`dependency-review`).
+
 What CI does **not** cover, and is worth a look:
 
 - **The supply-chain rules** in CLAUDE.md ("Dependencies and supply chain", ADR-0006): actions keep a full SHA
-  with a matching version comment, images keep a digest, `distributionSha256Sum` matches the new Gradle version,
-  and `frontend/.npmrc` still has `ignore-scripts=true`. A new `"hasInstallScript": true` in the
-  `package-lock.json` diff means a package started shipping an install script. That is a red flag even though
-  the script will not run: find out why before merging.
+  with a matching version comment, images keep a digest, and `distributionSha256Sum` matches the new Gradle
+  version. If the install-script check fails, a package started shipping an install script. That is a red flag
+  even though the script will not run: find out why before adding it to the allowlist.
+- **A change to the checks themselves** (`check-supply-chain.mjs`, its allowlist, the CI steps): a PR that
+  weakens them needs a reason, and should not arrive together with the dependency change it would let through.
 
 - **Major versions**: read the breaking changes and check each one against how this project uses the library.
 - **Behaviour beyond loading**: the smoke test does not click popups, pan the map or look at the rendering. For a
