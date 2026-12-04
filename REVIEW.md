@@ -126,6 +126,8 @@ What CI does **not** cover, and is worth a look:
   even though the script will not run: find out why before adding it to the allowlist.
 - **A change to the checks themselves** (`check-supply-chain.mjs`, its allowlist, the CI steps): a PR that
   weakens them needs a reason, and should not arrive together with the dependency change it would let through.
+  The same goes for npm settings outside `.npmrc`, which the script cannot see: flags such as
+  `--ignore-scripts=false` or `--registry`, and `NPM_CONFIG_*` variables, in `ci.yml` or the frontend Dockerfile.
 
 - **Major versions**: read the breaking changes and check each one against how this project uses the library.
 - **Behaviour beyond loading**: the smoke test does not click popups, pan the map or look at the rendering. For a

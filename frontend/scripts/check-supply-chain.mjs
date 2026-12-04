@@ -62,14 +62,21 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
   const problems = []
   for (const [path, entry] of Object.entries(lockfile.packages)) {
     if (path === '') continue // the project itself
+    const folderStart = path.lastIndexOf('node_modules/')
+    if (folderStart === -1) {
+      // A workspace or a linked local folder. We use none, so every package comes from the registry.
+      problems.push(`${path}: not installed from the registry (workspace or link)`)
+      continue
+    }
     // The folder the package is installed in, e.g. "react" or "@types/node". It is the name our code imports.
-    const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length)
+    const name = path.slice(folderStart + 'node_modules/'.length)
     // An npm alias ("react": "npm:other@1") installs another package under this name. We use none.
     if (entry.name !== undefined && entry.name !== name) {
       problems.push(`${name}: installs the package "${entry.name}" under another name (npm alias)`)
     }
-    // Bundled packages ship inside their parent's tarball and are covered by the parent's integrity hash.
-    if (!entry.inBundle) {
+    // Bundled packages ship inside their parent's tarball and are covered by the parent's integrity hash. The
+    // inBundle flag is only text in the lockfile, so it counts only when the parent really bundles the package.
+    if (!(entry.inBundle && isBundledByParent(lockfile.packages, path, name))) {
       // The exact tarball of this name and version, so the lockfile cannot put another package in this folder.
       const tarball = `${REGISTRY}${name}/-/${name.split('/').pop()}-${entry.version}.tgz`
       if (entry.resolved !== tarball) {
@@ -91,6 +98,14 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
     }
   }
   return problems
+}
+
+/** Whether the package at `path` is listed in the bundleDependencies of the package it is nested in. */
+function isBundledByParent(packages, path, name) {
+  const parentEnd = path.lastIndexOf('/node_modules/')
+  if (parentEnd === -1) return false // a top-level package has no parent that could bundle it
+  const bundled = packages[path.slice(0, parentEnd)]?.bundleDependencies
+  return bundled === true || (Array.isArray(bundled) && bundled.includes(name))
 }
 
 function main() {

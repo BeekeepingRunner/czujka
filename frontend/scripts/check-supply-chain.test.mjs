@@ -16,25 +16,54 @@ const lockfile = (packages) => ({ packages: { '': {}, ...packages } })
 
 const NO_ALLOWLIST = new Map()
 
+// The .npmrc contents below are indented with the code; checkNpmrc trims each line, as npm does.
 describe('checkNpmrc', () => {
   test('passes with only ignore-scripts=true, comments and blank lines', () => {
-    assert.deepEqual(checkNpmrc('# comment\n; other comment\n\nignore-scripts=true\r\n'), [])
+    const npmrc = `
+      # comment
+      ; other comment
+
+      ignore-scripts=true
+    `
+    assert.deepEqual(checkNpmrc(npmrc), [])
+  })
+
+  test('passes with Windows line endings', () => {
+    const npmrc = `
+      # comment
+      ignore-scripts=true
+    `
+    assert.deepEqual(checkNpmrc(npmrc.replaceAll('\n', '\r\n')), [])
   })
 
   test('fails when ignore-scripts is false', () => {
-    assert.equal(checkNpmrc('ignore-scripts=false\n').length, 1)
+    const npmrc = `
+      ignore-scripts=false
+    `
+    assert.equal(checkNpmrc(npmrc).length, 1)
   })
 
   test('fails when ignore-scripts is missing', () => {
-    assert.equal(checkNpmrc('# nothing here\n').length, 1)
+    const npmrc = `
+      # nothing here
+    `
+    assert.equal(checkNpmrc(npmrc).length, 1)
   })
 
   test('fails on a registry override', () => {
-    assert.equal(checkNpmrc('ignore-scripts=true\nregistry=https://evil.example/\n').length, 1)
+    const npmrc = `
+      ignore-scripts=true
+      registry=https://evil.example/
+    `
+    assert.equal(checkNpmrc(npmrc).length, 1)
   })
 
   test('fails on a scoped registry override', () => {
-    assert.equal(checkNpmrc('ignore-scripts=true\n@scope:registry=https://evil.example/\n').length, 1)
+    const npmrc = `
+      ignore-scripts=true
+      @scope:registry=https://evil.example/
+    `
+    assert.equal(checkNpmrc(npmrc).length, 1)
   })
 })
 
@@ -87,11 +116,36 @@ describe('checkLockfile: where packages come from', () => {
     assert.equal(checkLockfile(lockfile({ 'node_modules/a': pkg('a', { integrity: 'sha1-abc' }) })).length, 1)
   })
 
-  test('skips the source checks for bundled packages', () => {
-    assert.deepEqual(
-      checkLockfile(lockfile({ 'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true } })),
-      [],
+  test('skips the source checks for a package its parent bundles', () => {
+    const problems = checkLockfile(
+      lockfile({
+        'node_modules/a': pkg('a', { bundleDependencies: ['b'] }),
+        'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true },
+      }),
     )
+    assert.deepEqual(problems, [])
+  })
+
+  test('fails for a top-level package marked as bundled', () => {
+    const evil = { version: '1.0.0', inBundle: true, resolved: 'https://evil.example/react.tgz', integrity: 'sha512-x' }
+    assert.equal(checkLockfile(lockfile({ 'node_modules/react': evil })).length, 1)
+  })
+
+  test('fails for a package marked as bundled that its parent does not bundle', () => {
+    const problems = checkLockfile(
+      lockfile({
+        'node_modules/a': pkg('a'),
+        'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true },
+      }),
+    )
+    // b is checked like any other package: no resolved URL and no integrity hash
+    assert.equal(problems.length, 2)
+    assert.match(problems[0], /^b@1\.0\.0: resolved from "\(nothing\)"/)
+  })
+
+  test('fails for a workspace or linked folder', () => {
+    const problems = checkLockfile(lockfile({ 'packages/ui': { link: true, resolved: 'packages/ui' } }))
+    assert.deepEqual(problems, ['packages/ui: not installed from the registry (workspace or link)'])
   })
 
   test('fails for a lockfile without a packages section (lockfileVersion 1)', () => {
@@ -131,7 +185,12 @@ describe('checkLockfile: install scripts', () => {
   })
 
   test('fails for a bundled package with an install script', () => {
-    const bundled = { version: '1.0.0', inBundle: true, hasInstallScript: true }
-    assert.equal(checkLockfile(lockfile({ 'node_modules/a/node_modules/b': bundled }), NO_ALLOWLIST).length, 1)
+    const packages = {
+      'node_modules/a': pkg('a', { bundleDependencies: ['b'] }),
+      'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true, hasInstallScript: true },
+    }
+    const problems = checkLockfile(lockfile(packages), NO_ALLOWLIST)
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /^b@1\.0\.0: declares an install script/)
   })
 })

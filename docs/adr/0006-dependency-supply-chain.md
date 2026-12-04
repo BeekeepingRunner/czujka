@@ -39,13 +39,16 @@ every package against the `integrity` hash in `package-lock.json`, and the CI to
 - **CI checks the npm supply chain before and after `npm ci`** (issue #62):
   - `frontend/scripts/check-supply-chain.mjs`, run with plain Node before every `npm ci` in CI (the `frontend`
     and `docker` jobs), so no package code runs while checking: `.npmrc` contains only `ignore-scripts=true` (a
-    PR cannot quietly turn scripts back on or point installs at another registry), every package in
+    PR cannot quietly turn scripts back on or point installs at another registry through that file; npm flags
+    and `NPM_CONFIG_*` variables in `ci.yml` or the Dockerfile are left to review, like the checks themselves),
+    every package in
     `package-lock.json` is the npm registry tarball of its own name and version with a sha512 hash, and no npm
     alias installs a package under another name (the hash only proves we get the file the lockfile names, so it
     must name the right file). No package declares an install script unless that package and version are on a
     short allowlist (today `fsevents` 2.3.3). The script would not run, but a package that starts shipping one is
     a classic sign of a hijacked release (case 3), so a person looks first.
-  - `npm audit signatures` after `npm ci`: every installed package carries a valid npm registry signature.
+  - `npm audit signatures` after `npm ci` (`frontend` and `docker` jobs): every installed package carries a valid
+    npm registry signature. The `npm ci` inside the frontend image build is covered by the same lockfile.
     Covers case 1 for npm a second time, independent of the lockfile.
   - `actions/dependency-review-action` on pull requests: fails a PR that adds a runtime or build-time
     dependency with a known vulnerability advisory. Its documentation does not say whether GitHub's malware
@@ -69,7 +72,7 @@ Still under consideration, and not decided here:
   external service with access to the repository. The cooldown already keeps most hijacked releases out.
 - **Blocking network traffic in CI (`step-security/harden-runner`):** the jobs that run npm hold no secrets worth
   stealing, and it would be one more third-party action to trust.
-- **A third-party audit tool for the install-script and `.npmrc` checks:** ~70 lines of our own code with no
+- **A third-party audit tool for the install-script and `.npmrc` checks:** about 100 lines of our own code with no
   dependencies do the same, without adding a package we would have to trust.
 
 ## Consequences

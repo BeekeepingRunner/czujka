@@ -132,6 +132,9 @@ jobs:
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
         working-directory: frontend
+      # Same signature check as the frontend job, before Playwright runs package code here
+      - run: npm audit signatures
+        working-directory: frontend
       - name: Read the Playwright version
         id: playwright
         working-directory: frontend
