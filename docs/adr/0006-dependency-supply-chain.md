@@ -37,13 +37,14 @@ every package against the `integrity` hash in `package-lock.json`, and the CI to
   releases usually strike (the Shai-Hulud worm, September 2025). No installed package needs one today; a future
   one that does has to be allowed on purpose.
 - **CI checks the npm supply chain before and after `npm ci`** (issue #62):
-  - `frontend/scripts/check-supply-chain.mjs`, run with plain Node before `npm ci`, so no package code runs
-    while checking: `.npmrc` contains only `ignore-scripts=true` (a PR cannot quietly turn scripts back on or
-    point installs at another registry), every package in `package-lock.json` is resolved from
-    `https://registry.npmjs.org/` with a sha512 hash (the hash only proves we get the file the lockfile names,
-    so it must name the real registry), and no package outside a short allowlist (today `fsevents`) declares an
-    install script. The script would not run, but a package that starts shipping one is a classic sign of a
-    hijacked release (case 3), so a person looks first.
+  - `frontend/scripts/check-supply-chain.mjs`, run with plain Node before every `npm ci` in CI (the `frontend`
+    and `docker` jobs), so no package code runs while checking: `.npmrc` contains only `ignore-scripts=true` (a
+    PR cannot quietly turn scripts back on or point installs at another registry), every package in
+    `package-lock.json` is the npm registry tarball of its own name and version with a sha512 hash, and no npm
+    alias installs a package under another name (the hash only proves we get the file the lockfile names, so it
+    must name the right file). No package declares an install script unless that package and version are on a
+    short allowlist (today `fsevents` 2.3.3). The script would not run, but a package that starts shipping one is
+    a classic sign of a hijacked release (case 3), so a person looks first.
   - `npm audit signatures` after `npm ci`: every installed package carries a valid npm registry signature.
     Covers case 1 for npm a second time, independent of the lockfile.
   - `actions/dependency-review-action` on pull requests: fails a PR that adds a runtime or build-time
@@ -74,8 +75,9 @@ Still under consideration, and not decided here:
 ## Consequences
 
 - Updates arrive at least 5 days after release.
-- An update where a package starts declaring an install script fails CI until someone has looked at it and added
-  the package to the allowlist in `check-supply-chain.mjs`, with the reason, in a PR of its own.
+- An update where a package starts declaring an install script, or a new version of an allowed one such as
+  `fsevents`, fails CI until someone has looked at it and updated the allowlist in `check-supply-chain.mjs`, with
+  the reason, in a PR of its own.
 - `ci.yml`, the Dockerfiles and `compose.yaml` are less readable: each reference carries a long hash. The comments
   and tags keep the version visible.
 - More Dependabot PRs: base images are rebuilt often (OS security patches), and every rebuild is now a digest

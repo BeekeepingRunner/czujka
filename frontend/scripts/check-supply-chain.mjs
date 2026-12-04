@@ -4,19 +4,28 @@
 //   node scripts/check-supply-chain.mjs
 //
 // 1. `.npmrc` keeps `ignore-scripts=true` and sets nothing else (a `registry=` line could send installs elsewhere).
-// 2. Every package in package-lock.json comes from the npm registry with a sha512 integrity hash. The hash only
-//    proves we get the file the lockfile names, so the lockfile must name the real registry.
-// 3. No package declares an install script unless it is on the allowlist below. The script would not run, but a
-//    package that starts shipping one is a classic sign of a hijacked release: a person should look first.
+// 2. Every package in package-lock.json is the npm registry tarball of its own name and version, with a sha512
+//    integrity hash, and no npm alias installs a package under another name. The hash only proves we get the file
+//    the lockfile names, so the lockfile must name the right file.
+// 3. No package declares an install script unless that package and version are on the allowlist below. The
+//    script would not run, but a package that starts shipping one is a classic sign of a hijacked release: a
+//    person should look first.
 
 import { readFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 
 const REGISTRY = 'https://registry.npmjs.org/'
 
-// Packages allowed to declare an install script, with the reason. Adding one is a reviewed decision.
+// Packages allowed to declare an install script: name -> the reviewed version, with the reason. Adding a package
+// or bumping its version is a reviewed decision, so a new release of an allowed package is flagged as well.
 export const ALLOWED_INSTALL_SCRIPTS = new Map([
-  ['fsevents', 'macOS-only file watcher, optional dependency of Vite; never installed on Windows or Linux'],
+  [
+    'fsevents',
+    {
+      version: '2.3.3',
+      reason: 'macOS-only file watcher, optional dependency of Vite; never installed on Windows or Linux',
+    },
+  ],
 ])
 
 // The only setting allowed in .npmrc, and its required value.
@@ -53,19 +62,32 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
   const problems = []
   for (const [path, entry] of Object.entries(lockfile.packages)) {
     if (path === '') continue // the project itself
-    if (entry.inBundle) continue // shipped inside its parent's tarball, covered by the parent's integrity
+    // The folder the package is installed in, e.g. "react" or "@types/node". It is the name our code imports.
     const name = path.slice(path.lastIndexOf('node_modules/') + 'node_modules/'.length)
-    if (typeof entry.resolved !== 'string' || !entry.resolved.startsWith(REGISTRY)) {
-      problems.push(`${name}: resolved from "${entry.resolved ?? '(nothing)'}", not from ${REGISTRY}`)
+    // An npm alias ("react": "npm:other@1") installs another package under this name. We use none.
+    if (entry.name !== undefined && entry.name !== name) {
+      problems.push(`${name}: installs the package "${entry.name}" under another name (npm alias)`)
     }
-    if (typeof entry.integrity !== 'string' || !entry.integrity.startsWith('sha512-')) {
-      problems.push(`${name}: no sha512 integrity hash`)
+    // Bundled packages ship inside their parent's tarball and are covered by the parent's integrity hash.
+    if (!entry.inBundle) {
+      // The exact tarball of this name and version, so the lockfile cannot put another package in this folder.
+      const tarball = `${REGISTRY}${name}/-/${name.split('/').pop()}-${entry.version}.tgz`
+      if (entry.resolved !== tarball) {
+        problems.push(`${name}@${entry.version}: resolved from "${entry.resolved ?? '(nothing)'}", expected ${tarball}`)
+      }
+      if (typeof entry.integrity !== 'string' || !entry.integrity.startsWith('sha512-')) {
+        problems.push(`${name}@${entry.version}: no sha512 integrity hash`)
+      }
     }
-    if (entry.hasInstallScript && !allowedInstallScripts.has(name)) {
-      problems.push(
-        `${name}@${entry.version}: declares an install script and is not on the allowlist. Find out why before ` +
-          'merging; if it is legitimate, add it to ALLOWED_INSTALL_SCRIPTS with the reason.',
-      )
+    if (entry.hasInstallScript) {
+      const allowed = allowedInstallScripts.get(name)
+      if (allowed?.version !== entry.version) {
+        problems.push(
+          `${name}@${entry.version}: declares an install script and this version is not on the allowlist` +
+            (allowed ? ` (reviewed: ${allowed.version})` : '') +
+            '. Find out why before merging; if it is legitimate, update ALLOWED_INSTALL_SCRIPTS in a PR of its own.',
+        )
+      }
     }
   }
   return problems

@@ -101,6 +101,10 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # This job runs npm ci and builds the frontend image in parallel with the frontend job, so it runs the
+      # supply-chain check itself before any package is installed (docs/adr/0006-dependency-supply-chain.md)
+      - run: node scripts/check-supply-chain.mjs
+        working-directory: frontend
       # Start the database in the background while the app images build
       - name: Start the database
         run: nohup docker compose up --detach db > /tmp/db.log 2>&1 &
