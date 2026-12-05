@@ -1,18 +1,20 @@
 // Checks the npm supply-chain settings before `npm ci` runs (docs/adr/0006-dependency-supply-chain.md).
-// Uses only Node built-ins, so no package code runs while checking the packages.
+// Uses only Node built-ins, so no package code runs while checking the packages. Needs Node 24.2 or later.
 //
 //   node scripts/check-supply-chain.mjs
 //
 // 1. `.npmrc` keeps `ignore-scripts=true` and sets nothing else (a `registry=` line could send installs elsewhere).
-// 2. Every package in package-lock.json is the npm registry tarball of its own name and version, with a sha512
+// 2. package-lock.json is the lockfile npm uses (no npm-shrinkwrap.json, which npm would prefer).
+// 3. Every package in package-lock.json is the npm registry tarball of its own name and version, with a sha512
 //    integrity hash, and no npm alias installs a package under another name. The hash only proves we get the file
 //    the lockfile names, so the lockfile must name the right file.
-// 3. No package declares an install script unless that package and version are on the allowlist below. The
+// 4. No package declares an install script unless that package and version are on the allowlist below. The
 //    script would not run, but a package that starts shipping one is a classic sign of a hijacked release: a
 //    person should look first.
+//
+// The checks are strict on purpose: anything they do not recognise fails, and a person decides.
 
-import { readFileSync } from 'node:fs'
-import { fileURLToPath } from 'node:url'
+import { existsSync, readFileSync } from 'node:fs'
 
 const REGISTRY = 'https://registry.npmjs.org/'
 
@@ -31,11 +33,20 @@ export const ALLOWED_INSTALL_SCRIPTS = new Map([
 // The only setting allowed in .npmrc, and its required value.
 const REQUIRED_NPMRC = new Map([['ignore-scripts', 'true']])
 
+// A package name as published on npm, optionally scoped. No "/" beyond the scope and no leading ".", so a name
+// cannot walk to another path in the tarball URL. Upper case is allowed for old packages.
+const PACKAGE_NAME = /^(@[A-Za-z0-9~-][A-Za-z0-9._~-]*\/)?[A-Za-z0-9~-][A-Za-z0-9._~-]*$/
+// An exact semver version; registry tarballs are always published under one.
+const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z.-]+)?(\+[0-9A-Za-z.-]+)?$/
+// A complete sha512 Subresource Integrity value: 64 bytes in base64.
+const SHA512 = /^sha512-[A-Za-z0-9+/]{86}==$/
+
 /** Returns a list of problems found in the text of an .npmrc file. */
 export function checkNpmrc(text) {
   const problems = []
   const settings = new Map()
-  for (const rawLine of text.split(/\r?\n/)) {
+  // npm's ini parser starts a new line at any CR or LF, so a lone CR must too
+  for (const rawLine of text.split(/[\r\n]+/)) {
     const line = rawLine.trim()
     if (line === '' || line.startsWith('#') || line.startsWith(';')) continue
     const eq = line.indexOf('=')
@@ -70,27 +81,32 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
     }
     // The folder the package is installed in, e.g. "react" or "@types/node". It is the name our code imports.
     const name = path.slice(folderStart + 'node_modules/'.length)
+    if (!PACKAGE_NAME.test(name) || typeof entry.version !== 'string' || !VERSION.test(entry.version)) {
+      problems.push(`${path}: not a valid package name and exact version ("${name}", "${entry.version}")`)
+      continue
+    }
+    const id = `${name}@${entry.version}`
     // An npm alias ("react": "npm:other@1") installs another package under this name. We use none.
     if (entry.name !== undefined && entry.name !== name) {
-      problems.push(`${name}: installs the package "${entry.name}" under another name (npm alias)`)
+      problems.push(`${id}: installs the package "${entry.name}" under another name (npm alias)`)
     }
-    // Bundled packages ship inside their parent's tarball and are covered by the parent's integrity hash. The
-    // inBundle flag is only text in the lockfile, so it counts only when the parent really bundles the package.
-    if (!(entry.inBundle && isBundledByParent(lockfile.packages, path, name))) {
+    // Bundled packages ship inside another package's tarball and are covered by that package's integrity hash.
+    // The inBundle flag is only text in the lockfile, so it counts only under a package that really bundles.
+    if (!(entry.inBundle && isUnderBundlingPackage(lockfile.packages, path))) {
       // The exact tarball of this name and version, so the lockfile cannot put another package in this folder.
       const tarball = `${REGISTRY}${name}/-/${name.split('/').pop()}-${entry.version}.tgz`
       if (entry.resolved !== tarball) {
-        problems.push(`${name}@${entry.version}: resolved from "${entry.resolved ?? '(nothing)'}", expected ${tarball}`)
+        problems.push(`${id}: resolved from "${entry.resolved ?? '(nothing)'}", expected ${tarball}`)
       }
-      if (typeof entry.integrity !== 'string' || !entry.integrity.startsWith('sha512-')) {
-        problems.push(`${name}@${entry.version}: no sha512 integrity hash`)
+      if (typeof entry.integrity !== 'string' || !SHA512.test(entry.integrity)) {
+        problems.push(`${id}: integrity is not a single complete sha512 hash ("${entry.integrity ?? '(nothing)'}")`)
       }
     }
     if (entry.hasInstallScript) {
       const allowed = allowedInstallScripts.get(name)
-      if (allowed?.version !== entry.version) {
+      if (!allowed || allowed.version !== entry.version) {
         problems.push(
-          `${name}@${entry.version}: declares an install script and this version is not on the allowlist` +
+          `${id}: declares an install script and this version is not on the allowlist` +
             (allowed ? ` (reviewed: ${allowed.version})` : '') +
             '. Find out why before merging; if it is legitimate, update ALLOWED_INSTALL_SCRIPTS in a PR of its own.',
         )
@@ -100,17 +116,31 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
   return problems
 }
 
-/** Whether the package at `path` is listed in the bundleDependencies of the package it is nested in. */
-function isBundledByParent(packages, path, name) {
-  const parentEnd = path.lastIndexOf('/node_modules/')
-  if (parentEnd === -1) return false // a top-level package has no parent that could bundle it
-  const bundled = packages[path.slice(0, parentEnd)]?.bundleDependencies
-  return bundled === true || (Array.isArray(bundled) && bundled.includes(name))
+/**
+ * Whether the bundled package at `path` sits under a package that declares bundleDependencies. npm marks the
+ * bundled packages and their own dependencies as inBundle, so the bundling package is the nearest one above
+ * `path` that is not inBundle itself. A top-level package is never under one.
+ */
+function isUnderBundlingPackage(packages, path) {
+  let parentEnd = path.lastIndexOf('/node_modules/')
+  while (parentEnd !== -1) {
+    const parent = packages[path.slice(0, parentEnd)]
+    if (parent === undefined) return false
+    if (!parent.inBundle) {
+      const bundled = parent.bundleDependencies
+      return bundled === true || (Array.isArray(bundled) && bundled.length > 0)
+    }
+    parentEnd = path.lastIndexOf('/node_modules/', parentEnd - 1)
+  }
+  return false
 }
 
 function main() {
   const dir = new URL('../', import.meta.url)
   const problems = [
+    ...(existsSync(new URL('npm-shrinkwrap.json', dir))
+      ? ['npm-shrinkwrap.json: npm would install from it instead of package-lock.json; remove it']
+      : []),
     ...checkNpmrc(readFileSync(new URL('.npmrc', dir), 'utf8')),
     ...checkLockfile(JSON.parse(readFileSync(new URL('package-lock.json', dir), 'utf8'))),
   ]
@@ -122,4 +152,7 @@ function main() {
   console.log('Supply-chain check passed: .npmrc and package-lock.json are as expected.')
 }
 
-if (process.argv[1] === fileURLToPath(import.meta.url)) main()
+// Run when started with node, not when imported by the tests. An older Node without import.meta.main must fail
+// loudly: a check that silently does nothing would look like a pass.
+if (import.meta.main === undefined) throw new Error('check-supply-chain.mjs needs Node 24.2 or later')
+if (import.meta.main) main()

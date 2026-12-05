@@ -3,11 +3,14 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { checkLockfile, checkNpmrc } from './check-supply-chain.mjs'
 
+/** A complete, well-formed sha512 integrity value (the hash itself does not matter to the check). */
+const SHA512 = `sha512-${'A'.repeat(86)}==`
+
 /** A valid lockfile entry for the package `name` (folder name), with optional overrides. */
 const pkg = (name, overrides = {}) => ({
   version: '1.0.0',
   resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-1.0.0.tgz`,
-  integrity: 'sha512-abc',
+  integrity: SHA512,
   ...overrides,
 })
 
@@ -34,6 +37,11 @@ describe('checkNpmrc', () => {
       ignore-scripts=true
     `
     assert.deepEqual(checkNpmrc(npmrc.replaceAll('\n', '\r\n')), [])
+  })
+
+  test('fails on a setting hidden behind a lone CR, which npm reads as a line break', () => {
+    const npmrc = '# note\rregistry=https://evil.example/\nignore-scripts=true\n'
+    assert.equal(checkNpmrc(npmrc).length, 1)
   })
 
   test('fails when ignore-scripts is false', () => {
@@ -116,6 +124,27 @@ describe('checkLockfile: where packages come from', () => {
     assert.equal(checkLockfile(lockfile({ 'node_modules/a': pkg('a', { integrity: 'sha1-abc' }) })).length, 1)
   })
 
+  test('fails for an empty or incomplete sha512 hash', () => {
+    assert.equal(checkLockfile(lockfile({ 'node_modules/a': pkg('a', { integrity: 'sha512-' }) })).length, 1)
+    assert.equal(checkLockfile(lockfile({ 'node_modules/b': pkg('b', { integrity: 'sha512-?x' }) })).length, 1)
+  })
+
+  test('fails for a version that walks to another tarball in the URL', () => {
+    const version = '0/../../../evil/-/evil-1.0.0'
+    const entry = pkg('react', { version, resolved: `https://registry.npmjs.org/react/-/react-${version}.tgz` })
+    const problems = checkLockfile(lockfile({ 'node_modules/react': entry }))
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /not a valid package name and exact version/)
+  })
+
+  test('fails for an entry without a version', () => {
+    assert.equal(checkLockfile(lockfile({ 'node_modules/a': pkg('a', { version: undefined }) })).length, 1)
+  })
+
+  test('fails for a folder name that is not a package name', () => {
+    assert.equal(checkLockfile(lockfile({ 'node_modules/a/../evil': pkg('a/../evil') })).length, 1)
+  })
+
   test('skips the source checks for a package its parent bundles', () => {
     const problems = checkLockfile(
       lockfile({
@@ -126,8 +155,21 @@ describe('checkLockfile: where packages come from', () => {
     assert.deepEqual(problems, [])
   })
 
+  test('skips the source checks for a dependency of a bundled package', () => {
+    // a bundles b, b depends on c: npm marks c as inBundle too, although a lists only b
+    const problems = checkLockfile(
+      lockfile({
+        'node_modules/a': pkg('a', { bundleDependencies: ['b'] }),
+        'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true },
+        'node_modules/a/node_modules/c': { version: '1.0.0', inBundle: true },
+        'node_modules/a/node_modules/b/node_modules/d': { version: '1.0.0', inBundle: true },
+      }),
+    )
+    assert.deepEqual(problems, [])
+  })
+
   test('fails for a top-level package marked as bundled', () => {
-    const evil = { version: '1.0.0', inBundle: true, resolved: 'https://evil.example/react.tgz', integrity: 'sha512-x' }
+    const evil = { version: '1.0.0', inBundle: true, resolved: 'https://evil.example/react.tgz', integrity: SHA512 }
     assert.equal(checkLockfile(lockfile({ 'node_modules/react': evil })).length, 1)
   })
 

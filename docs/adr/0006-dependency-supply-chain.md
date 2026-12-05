@@ -41,8 +41,8 @@ every package against the `integrity` hash in `package-lock.json`, and the CI to
     and `docker` jobs), so no package code runs while checking: `.npmrc` contains only `ignore-scripts=true` (a
     PR cannot quietly turn scripts back on or point installs at another registry through that file; npm flags
     and `NPM_CONFIG_*` variables in `ci.yml` or the Dockerfile are left to review, like the checks themselves),
-    every package in
-    `package-lock.json` is the npm registry tarball of its own name and version with a sha512 hash, and no npm
+    no `npm-shrinkwrap.json` takes over from the lockfile, every package in
+    `package-lock.json` is the npm registry tarball of its own name and exact version with a complete sha512 hash, and no npm
     alias installs a package under another name (the hash only proves we get the file the lockfile names, so it
     must name the right file). No package declares an install script unless that package and version are on a
     short allowlist (today `fsevents` 2.3.3). The script would not run, but a package that starts shipping one is
@@ -72,7 +72,7 @@ Still under consideration, and not decided here:
   external service with access to the repository. The cooldown already keeps most hijacked releases out.
 - **Blocking network traffic in CI (`step-security/harden-runner`):** the jobs that run npm hold no secrets worth
   stealing, and it would be one more third-party action to trust.
-- **A third-party audit tool for the install-script and `.npmrc` checks:** about 100 lines of our own code with no
+- **A third-party audit tool for the install-script and `.npmrc` checks:** about 150 lines of our own code with no
   dependencies do the same, without adding a package we would have to trust.
 
 ## Consequences
