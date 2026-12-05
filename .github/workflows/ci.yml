@@ -58,7 +58,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       # Before npm ci, with Node only: .npmrc unchanged, every package from the npm registry, and no new package
-      # with an install script (docs/adr/0006-dependency-supply-chain.md)
+      # with an install script (docs/adr/0007-npm-supply-chain-checks.md)
       - run: node scripts/check-supply-chain.mjs
       - run: node --test "scripts/*.test.mjs"
       - run: npm ci
@@ -108,7 +108,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       # This job runs npm ci and builds the frontend image in parallel with the frontend job, so it runs the
-      # supply-chain check itself before any package is installed (docs/adr/0006-dependency-supply-chain.md)
+      # supply-chain check itself before any package is installed (docs/adr/0007-npm-supply-chain-checks.md)
       - run: node scripts/check-supply-chain.mjs
         working-directory: frontend
       # Start the database in the background while the app images build

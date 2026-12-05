@@ -1,4 +1,4 @@
-// Checks the npm supply-chain settings before `npm ci` runs (docs/adr/0006-dependency-supply-chain.md).
+// Checks the npm supply-chain settings before `npm ci` runs (docs/adr/0007-npm-supply-chain-checks.md).
 // Uses only Node built-ins, so no package code runs while checking the packages. Needs Node 24.2 or later.
 //
 //   node scripts/check-supply-chain.mjs
@@ -147,7 +147,7 @@ function main() {
     ...checkLockfile(JSON.parse(readFileSync(new URL('package-lock.json', dir), 'utf8'))),
   ]
   if (problems.length > 0) {
-    console.error('Supply-chain check failed (docs/adr/0006-dependency-supply-chain.md):')
+    console.error('Supply-chain check failed (docs/adr/0007-npm-supply-chain-checks.md):')
     for (const problem of problems) console.error(`  - ${problem}`)
     process.exit(1)
   }

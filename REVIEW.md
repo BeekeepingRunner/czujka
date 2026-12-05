@@ -113,9 +113,10 @@ MapLibre worker is served as JavaScript, that `/api/events` returns events throu
 page, and that there are no console errors or failed requests. So a green CI covers "the map loads" for runtime
 image updates (nginx, JRE, PostGIS) and frontend runtime library updates (MapLibre, React, TanStack Query).
 
-For npm, CI also checks the supply chain (ADR-0006): `frontend/.npmrc` still has only `ignore-scripts=true`, every
-package is the npm registry tarball of its own name and version with a sha512 hash, no package or version outside
-the allowlist declares an install script (`frontend/scripts/check-supply-chain.mjs`), every installed package has a valid registry signature
+For npm, CI also checks the supply chain ([ADR-0007](docs/adr/0007-npm-supply-chain-checks.md)):
+`frontend/.npmrc` still has only `ignore-scripts=true`, every package is the npm registry tarball of its own name
+and version with a sha512 hash, no package or version outside the allowlist declares an install script
+(`frontend/scripts/check-supply-chain.mjs`), every installed package has a valid registry signature
 (`npm audit signatures`), and the PR adds no dependency with a known vulnerability (`dependency-review`).
 
 What CI does **not** cover, and is worth a look:
