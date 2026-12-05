@@ -134,7 +134,7 @@ describe('checkLockfile: where packages come from', () => {
     const entry = pkg('react', { version, resolved: `https://registry.npmjs.org/react/-/react-${version}.tgz` })
     const problems = checkLockfile(lockfile({ 'node_modules/react': entry }))
     assert.equal(problems.length, 1)
-    assert.match(problems[0], /not a valid package name and exact version/)
+    assert.match(problems[0], /not an exact version/)
   })
 
   test('fails for an entry without a version', () => {
@@ -187,7 +187,32 @@ describe('checkLockfile: where packages come from', () => {
 
   test('fails for a workspace or linked folder', () => {
     const problems = checkLockfile(lockfile({ 'packages/ui': { link: true, resolved: 'packages/ui' } }))
-    assert.deepEqual(problems, ['packages/ui: not installed from the registry (workspace or link)'])
+    assert.match(problems[0], /^packages\/ui: not a package folder in the project's node_modules/)
+    assert.equal(problems.length, 1)
+  })
+
+  test('fails for a package placed in a node_modules folder outside the project tree', () => {
+    const problems = checkLockfile(
+      lockfile({ 'src/node_modules/react': pkg('react'), '../other/node_modules/react': pkg('react') }),
+    )
+    assert.equal(problems.length, 2)
+  })
+
+  test('fails for a bundled package whose resolved URL points elsewhere', () => {
+    // npm fetches a "bundled" package on its own when the bundling tarball does not contain it
+    const problems = checkLockfile(
+      lockfile({
+        'node_modules/a': pkg('a', { bundleDependencies: ['x'] }),
+        'node_modules/a/node_modules/b': {
+          version: '1.0.0',
+          inBundle: true,
+          resolved: 'https://evil.example/b.tgz',
+          integrity: SHA512,
+        },
+      }),
+    )
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /^b@1\.0\.0: resolved from "https:\/\/evil\.example\/b\.tgz"/)
   })
 
   test('fails for a lockfile without a packages section (lockfileVersion 1)', () => {

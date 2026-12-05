@@ -73,16 +73,18 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
   const problems = []
   for (const [path, entry] of Object.entries(lockfile.packages)) {
     if (path === '') continue // the project itself
-    const folderStart = path.lastIndexOf('node_modules/')
-    if (folderStart === -1) {
-      // A workspace or a linked local folder. We use none, so every package comes from the registry.
-      problems.push(`${path}: not installed from the registry (workspace or link)`)
+    // Every package sits in the project's node_modules tree: node_modules/<name>(/node_modules/<name>)*.
+    // Anything else is a workspace, a linked folder or a package placed elsewhere (e.g. src/node_modules/react,
+    // where Vite would find it first). We use none.
+    const folders = path.startsWith('node_modules/') ? path.slice('node_modules/'.length).split('/node_modules/') : []
+    if (folders.length === 0 || !folders.every((folder) => PACKAGE_NAME.test(folder))) {
+      problems.push(`${path}: not a package folder in the project's node_modules (workspace, link or other place)`)
       continue
     }
     // The folder the package is installed in, e.g. "react" or "@types/node". It is the name our code imports.
-    const name = path.slice(folderStart + 'node_modules/'.length)
-    if (!PACKAGE_NAME.test(name) || typeof entry.version !== 'string' || !VERSION.test(entry.version)) {
-      problems.push(`${path}: not a valid package name and exact version ("${name}", "${entry.version}")`)
+    const name = folders.at(-1)
+    if (typeof entry.version !== 'string' || !VERSION.test(entry.version)) {
+      problems.push(`${path}: not an exact version ("${entry.version}")`)
       continue
     }
     const id = `${name}@${entry.version}`
@@ -90,17 +92,17 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
     if (entry.name !== undefined && entry.name !== name) {
       problems.push(`${id}: installs the package "${entry.name}" under another name (npm alias)`)
     }
-    // Bundled packages ship inside another package's tarball and are covered by that package's integrity hash.
-    // The inBundle flag is only text in the lockfile, so it counts only under a package that really bundles.
-    if (!(entry.inBundle && isUnderBundlingPackage(lockfile.packages, path))) {
-      // The exact tarball of this name and version, so the lockfile cannot put another package in this folder.
-      const tarball = `${REGISTRY}${name}/-/${name.split('/').pop()}-${entry.version}.tgz`
-      if (entry.resolved !== tarball) {
-        problems.push(`${id}: resolved from "${entry.resolved ?? '(nothing)'}", expected ${tarball}`)
-      }
-      if (typeof entry.integrity !== 'string' || !SHA512.test(entry.integrity)) {
-        problems.push(`${id}: integrity is not a single complete sha512 hash ("${entry.integrity ?? '(nothing)'}")`)
-      }
+    // Bundled packages ship inside another package's tarball, so npm writes no resolved or integrity for them, and
+    // only then may they be missing. bundleDependencies and inBundle are lockfile text too, and when the tarball
+    // lacks a "bundled" package npm fetches it on its own from `resolved`. So whatever is written is always checked.
+    const bundled = entry.inBundle === true && isUnderBundlingPackage(lockfile.packages, path)
+    // The exact tarball of this name and version, so the lockfile cannot put another package in this folder.
+    const tarball = `${REGISTRY}${name}/-/${name.split('/').pop()}-${entry.version}.tgz`
+    if (!(bundled && entry.resolved === undefined) && entry.resolved !== tarball) {
+      problems.push(`${id}: resolved from "${entry.resolved ?? '(nothing)'}", expected ${tarball}`)
+    }
+    if (!(bundled && entry.integrity === undefined) && !SHA512.test(entry.integrity ?? '')) {
+      problems.push(`${id}: integrity is not a single complete sha512 hash ("${entry.integrity ?? '(nothing)'}")`)
     }
     if (entry.hasInstallScript) {
       const allowed = allowedInstallScripts.get(name)
