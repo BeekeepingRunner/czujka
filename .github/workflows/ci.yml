@@ -57,11 +57,27 @@ jobs:
           node-version: 26
           cache: npm
           cache-dependency-path: frontend/package-lock.json
+      # Before npm ci, with Node only: .npmrc unchanged, every package from the npm registry, and no new package
+      # with an install script (docs/adr/0007-npm-supply-chain-checks.md)
+      - run: node scripts/check-supply-chain.mjs
+      - run: node --test "scripts/*.test.mjs"
       - run: npm ci
+      # Every installed package carries a valid npm registry signature (and provenance where published)
+      - run: npm audit signatures
       - run: npm run lint
       - run: npm run format:check
       - run: npm test
       - run: npm run build
+
+  # Fails a pull request that adds a dependency (npm, GitHub Actions, …) with a known vulnerability advisory, in
+  # runtime or build-time dependencies. Pull requests only: it compares the base and head of the PR.
+  dependency-review:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/dependency-review-action@bbc44d14a204704ccc493733616cd1e93a0321ec # v5.0.1
+        with:
+          fail-on-scopes: runtime, development
 
   # The docker job runs in parallel, and its smoke test is pointless once a unit-test job fails. This job then cancels
   # the run. It waits for both unit-test jobs, so their results are never hidden; only the docker job is still
@@ -85,6 +101,16 @@ jobs:
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Node 26 first: the supply-chain check below needs it, not whatever Node the runner image ships
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 26
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      # This job runs npm ci and builds the frontend image in parallel with the frontend job, so it runs the
+      # supply-chain check itself before any package is installed (docs/adr/0007-npm-supply-chain-checks.md)
+      - run: node scripts/check-supply-chain.mjs
+        working-directory: frontend
       # Start the database in the background while the app images build
       - name: Start the database
         run: nohup docker compose up --detach db > /tmp/db.log 2>&1 &
@@ -105,12 +131,10 @@ jobs:
             frontend.cache-from=type=gha,scope=frontend
             ${{ github.ref == 'refs/heads/main' && 'backend.cache-to=type=gha,scope=backend,mode=max' || '' }}
             ${{ github.ref == 'refs/heads/main' && 'frontend.cache-to=type=gha,scope=frontend,mode=max' || '' }}
-      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
-        with:
-          node-version: 26
-          cache: npm
-          cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+        working-directory: frontend
+      # Same signature check as the frontend job, before Playwright runs package code here
+      - run: npm audit signatures
         working-directory: frontend
       - name: Read the Playwright version
         id: playwright
