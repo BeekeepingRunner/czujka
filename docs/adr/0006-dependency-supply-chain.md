@@ -41,8 +41,8 @@ Still under consideration, and not decided here:
 
 - Gradle dependency verification (`gradle/verification-metadata.xml`), case 1 for Maven dependencies. It needs
   the file regenerated on every dependency change. Tracked with PGP signatures in issue #58.
-- Defences against malicious package code that runs at build time, not install time: decided for CI in
-  [ADR-0007](0007-npm-supply-chain-checks.md); isolating local npm runs is tracked in issue #68.
+- Defences against malicious package code that runs at build time, not install time (install-script allowlist
+  check, `npm audit signatures`, isolating local npm runs, and more). Tracked in issue #62.
 
 ## Alternatives considered
 

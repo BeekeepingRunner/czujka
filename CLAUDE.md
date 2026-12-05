@@ -40,7 +40,9 @@ Guidance for AI coding agents (and humans) working on Czujka. Product context: [
 - Schema changes go through a new Flyway migration (`V<n>__description.sql`). Never edit an applied one.
 - Workflow: one branch + PR per change, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:` …).
   CI must be green before merging.
-- Record significant technical decisions as a new ADR.
+- Record significant technical decisions as a new ADR. Like an applied migration, an accepted ADR is never
+  edited: a later decision that extends, changes or supersedes it is a new ADR that links back to it. Older
+  ADRs never link forward.
 
 ## Dependencies and supply chain
 
