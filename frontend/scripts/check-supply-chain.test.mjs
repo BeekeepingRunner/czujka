@@ -3,16 +3,61 @@ import assert from 'node:assert/strict'
 import { describe, test } from 'node:test'
 import { checkLockfile, checkNpmrc } from './check-supply-chain.mjs'
 
-/** A complete, well-formed sha512 integrity value (the hash itself does not matter to the check). */
-const SHA512 = `sha512-${'A'.repeat(86)}==`
+/**
+ * A complete, well-formed sha512 integrity value (the hash itself does not matter to the check). Taken from a real
+ * lockfile, so it contains "+" and "/" like real base64 does.
+ */
+const SHA512 = 'sha512-LzOn3h9rG/0vhLdXrV4yJ4QFA9eEoqCl+Yx+kGJd7aB9w6nfNgVHKSYwLPZUHrz4ZGa+t+kXjV9itvcHDLQouA=='
 
 /** A valid lockfile entry for the package `name` (folder name), with optional overrides. */
-const pkg = (name, overrides = {}) => ({
-  version: '1.0.0',
-  resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-1.0.0.tgz`,
-  integrity: SHA512,
-  ...overrides,
-})
+const pkg = (name, overrides = {}) => {
+  const version = overrides.version ?? '1.0.0'
+  return {
+    version,
+    resolved: `https://registry.npmjs.org/${name}/-/${name.split('/').pop()}-${version}.tgz`,
+    integrity: SHA512,
+    ...overrides,
+  }
+}
+
+/**
+ * Entries copied unchanged from our package-lock.json. pkg() builds its URL with the same formula as the check, so
+ * only these show that the check agrees with what npm writes: scoped, nested, prerelease, dotted, optional.
+ */
+const REAL_ENTRIES = {
+  'node_modules/@babel/code-frame': {
+    version: '7.29.7',
+    resolved: 'https://registry.npmjs.org/@babel/code-frame/-/code-frame-7.29.7.tgz',
+    integrity: 'sha512-Aup7aUOfpbAUg2ROOJN6Iw5f9DMBlzu0mIkm/malLQFN/YQgO48wCj0Kxa3sEHJvPVFg7siR+qRInwXd2qhQKw==',
+    dev: true,
+  },
+  'node_modules/@testing-library/jest-dom/node_modules/dom-accessibility-api': {
+    version: '0.6.3',
+    resolved: 'https://registry.npmjs.org/dom-accessibility-api/-/dom-accessibility-api-0.6.3.tgz',
+    integrity: 'sha512-7ZgogeTnjuHbo+ct10G9Ffp0mif17idi0IyWNVA/wcwcm7NPOD/WEHVP3n7n3MhXqxoIYm8d6MuZohYWIZ4T3w==',
+    dev: true,
+  },
+  'node_modules/@emnapi/core': {
+    version: '2.0.0-beta.2',
+    resolved: 'https://registry.npmjs.org/@emnapi/core/-/core-2.0.0-beta.2.tgz',
+    integrity: 'sha512-MzCVoWtcg4Pm2B3je5mMvYMvj3MmBKw+fU7vbsJc9/iT8ip6/eYIHo/Dsm/mr+wsHB6SEyJDuxB09Yy6r/8+4A==',
+    dev: true,
+    optional: true,
+  },
+  'node_modules/css.escape': {
+    version: '1.5.1',
+    resolved: 'https://registry.npmjs.org/css.escape/-/css.escape-1.5.1.tgz',
+    integrity: 'sha512-YUifsXXuknHlUsmlgyY0PKzgPOr7/FjCePfHNt0jxm83wHZi44VDMQ7/fGNkjY3/jV1MC+1CmZbaHzugyeRtpg==',
+    dev: true,
+  },
+  'node_modules/@oxlint/binding-linux-x64-gnu': {
+    version: '1.94.0',
+    resolved: 'https://registry.npmjs.org/@oxlint/binding-linux-x64-gnu/-/binding-linux-x64-gnu-1.94.0.tgz',
+    integrity: 'sha512-iUfCFJN8ZIresSnpTfiIkhF3s8X+XA4I9KJ249QwR2QYTMwh0+pla1pj1xaFi+HtR9McjM4Jaemf70HzX7ilOQ==',
+    dev: true,
+    optional: true,
+  },
+}
 
 /** A lockfile with the given entries, keyed by their path. */
 const lockfile = (packages) => ({ packages: { '': {}, ...packages } })
@@ -37,6 +82,26 @@ describe('checkNpmrc', () => {
       ignore-scripts=true
     `
     assert.deepEqual(checkNpmrc(npmrc.replaceAll('\n', '\r\n')), [])
+  })
+
+  test('passes with spaces around "=" and with the bare key, which npm reads as true', () => {
+    assert.deepEqual(checkNpmrc('ignore-scripts = true\n'), [])
+    assert.deepEqual(checkNpmrc('ignore-scripts\n'), [])
+  })
+
+  test('fails when a later line turns ignore-scripts off again, as npm uses the last value', () => {
+    const problems = checkNpmrc('ignore-scripts=true\nignore-scripts=false\n')
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /"ignore-scripts" must be true/)
+  })
+
+  test('fails on any other setting, not only registry ones', () => {
+    // An allowlist, not a blocklist: each of these changes what npm runs or trusts
+    for (const line of ['node-options=--require=./evil.cjs', 'strict-ssl=false', 'script-shell=./evil.sh']) {
+      const problems = checkNpmrc(`ignore-scripts=true\n${line}\n`)
+      assert.equal(problems.length, 1, line)
+      assert.match(problems[0], /unexpected setting/, line)
+    }
   })
 
   test('fails on a setting hidden behind a lone CR, which npm reads as a line break', () => {
@@ -82,9 +147,23 @@ describe('checkLockfile: where packages come from', () => {
         'node_modules/a': pkg('a'),
         'node_modules/b/node_modules/c': pkg('c'),
         'node_modules/@scope/d': pkg('@scope/d'),
+        'node_modules/b/node_modules/@scope/e': pkg('@scope/e'),
+        // Old packages may have upper case names
+        'node_modules/JSONStream': pkg('JSONStream', { version: '1.3.5' }),
       }),
     )
     assert.deepEqual(problems, [])
+  })
+
+  test('passes for entries as npm writes them', () => {
+    assert.deepEqual(checkLockfile(lockfile(REAL_ENTRIES)), [])
+  })
+
+  test('checks dev, optional and peer packages like any other', () => {
+    for (const flag of ['dev', 'optional', 'devOptional', 'peer']) {
+      const entry = pkg('a', { [flag]: true, resolved: 'https://evil.example/a/-/a-1.0.0.tgz' })
+      assert.equal(checkLockfile(lockfile({ 'node_modules/a': entry })).length, 1, flag)
+    }
   })
 
   test('fails for a tarball from another host', () => {
@@ -129,12 +208,19 @@ describe('checkLockfile: where packages come from', () => {
     assert.equal(checkLockfile(lockfile({ 'node_modules/b': pkg('b', { integrity: 'sha512-?x' }) })).length, 1)
   })
 
+  test('fails for anything before or after the sha512 hash', () => {
+    for (const integrity of [`${SHA512} sha1-abc`, `sha1-abc ${SHA512}`, `${SHA512}x`]) {
+      assert.equal(checkLockfile(lockfile({ 'node_modules/a': pkg('a', { integrity }) })).length, 1, integrity)
+    }
+  })
+
   test('fails for a version that walks to another tarball in the URL', () => {
-    const version = '0/../../../evil/-/evil-1.0.0'
-    const entry = pkg('react', { version, resolved: `https://registry.npmjs.org/react/-/react-${version}.tgz` })
-    const problems = checkLockfile(lockfile({ 'node_modules/react': entry }))
-    assert.equal(problems.length, 1)
-    assert.match(problems[0], /not an exact version/)
+    // The second one starts as a valid version, so only the end of the pattern stops it
+    for (const version of ['0/../../../evil/-/evil-1.0.0', '1.0.0/../../../evil/-/evil-1.0.0']) {
+      const problems = checkLockfile(lockfile({ 'node_modules/react': pkg('react', { version }) }))
+      assert.equal(problems.length, 1, version)
+      assert.match(problems[0], /not an exact version/)
+    }
   })
 
   test('fails for an entry without a version', () => {
@@ -168,9 +254,56 @@ describe('checkLockfile: where packages come from', () => {
     assert.deepEqual(problems, [])
   })
 
+  test('skips the source checks under a nested or scoped package that bundles', () => {
+    const problems = checkLockfile(
+      lockfile({
+        'node_modules/x': pkg('x'),
+        'node_modules/x/node_modules/a': pkg('a', { bundleDependencies: ['b'] }),
+        'node_modules/x/node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true },
+        'node_modules/@s/c': pkg('@s/c', { bundleDependencies: true }),
+        'node_modules/@s/c/node_modules/d': { version: '1.0.0', inBundle: true },
+      }),
+    )
+    assert.deepEqual(problems, [])
+  })
+
   test('fails for a top-level package marked as bundled', () => {
-    const evil = { version: '1.0.0', inBundle: true, resolved: 'https://evil.example/react.tgz', integrity: SHA512 }
-    assert.equal(checkLockfile(lockfile({ 'node_modules/react': evil })).length, 1)
+    // No resolved and no integrity: only the bundling check can catch it
+    const problems = checkLockfile(lockfile({ 'node_modules/react': { version: '1.0.0', inBundle: true } }))
+    assert.equal(problems.length, 2)
+  })
+
+  test('fails for a bundled package when the nearest package above it bundles nothing', () => {
+    // x bundles, but a sits between them and is not bundled itself, so a would have to bundle b
+    const problems = checkLockfile(
+      lockfile({
+        'node_modules/x': pkg('x', { bundleDependencies: ['y'] }),
+        'node_modules/x/node_modules/a': pkg('a'),
+        'node_modules/x/node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true },
+      }),
+    )
+    assert.equal(problems.length, 2)
+    assert.match(problems[0], /^b@1\.0\.0: resolved from "\(nothing\)"/)
+  })
+
+  test('fails for a bundled package whose parent bundles an empty list or has no entry', () => {
+    const empty = {
+      'node_modules/a': pkg('a', { bundleDependencies: [] }),
+      'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true },
+    }
+    assert.equal(checkLockfile(lockfile(empty)).length, 2)
+    const orphan = { 'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: true } }
+    assert.equal(checkLockfile(lockfile(orphan)).length, 2)
+  })
+
+  test('fails for a bundled package whose inBundle is not the boolean true', () => {
+    const problems = checkLockfile(
+      lockfile({
+        'node_modules/a': pkg('a', { bundleDependencies: ['b'] }),
+        'node_modules/a/node_modules/b': { version: '1.0.0', inBundle: 'true' },
+      }),
+    )
+    assert.equal(problems.length, 2)
   })
 
   test('fails for a package marked as bundled that its parent does not bundle', () => {
@@ -189,6 +322,15 @@ describe('checkLockfile: where packages come from', () => {
     const problems = checkLockfile(lockfile({ 'packages/ui': { link: true, resolved: 'packages/ui' } }))
     assert.match(problems[0], /^packages\/ui: not a package folder in the project's node_modules/)
     assert.equal(problems.length, 1)
+  })
+
+  test('fails for a link inside node_modules, also with a registry URL and hash', () => {
+    // npm writes a workspace as this pair: the folder in packages/ and a link to it in node_modules
+    for (const entry of [{ link: true, resolved: 'packages/ui' }, pkg('ui', { link: true })]) {
+      const problems = checkLockfile(lockfile({ 'node_modules/ui': entry }))
+      assert.equal(problems.length, 1)
+      assert.match(problems[0], /^node_modules\/ui: not a package folder/)
+    }
   })
 
   test('fails for a package placed in a node_modules folder outside the project tree', () => {
@@ -231,15 +373,25 @@ describe('checkLockfile: install scripts', () => {
     assert.deepEqual(problems, [])
   })
 
+  test('passes for an allowed package nested in another one', () => {
+    const entry = pkg('fsevents', { hasInstallScript: true })
+    assert.deepEqual(checkLockfile(lockfile({ 'node_modules/x/node_modules/fsevents': entry }), allowlist), [])
+  })
+
   test('fails for an allowed package at another version', () => {
-    const entry = pkg('fsevents', {
-      version: '1.0.1',
-      resolved: 'https://registry.npmjs.org/fsevents/-/fsevents-1.0.1.tgz',
-      hasInstallScript: true,
-    })
+    // 1.0.0-1 starts like the reviewed version: the versions must be equal, not one a prefix of the other
+    for (const version of ['1.0.1', '1.0.0-1']) {
+      const entry = pkg('fsevents', { version, hasInstallScript: true })
+      const problems = checkLockfile(lockfile({ 'node_modules/fsevents': entry }), allowlist)
+      assert.equal(problems.length, 1, version)
+      assert.match(problems[0], /reviewed: 1\.0\.0/)
+    }
+  })
+
+  test('fails for another package installed under the allowed name', () => {
+    const entry = pkg('evil', { name: 'evil', hasInstallScript: true })
     const problems = checkLockfile(lockfile({ 'node_modules/fsevents': entry }), allowlist)
-    assert.equal(problems.length, 1)
-    assert.match(problems[0], /reviewed: 1\.0\.0/)
+    assert.ok(problems.some((p) => p.includes('npm alias')))
   })
 
   test('fails for a package that is not on the allowlist, also when nested', () => {
@@ -249,6 +401,11 @@ describe('checkLockfile: install scripts', () => {
     )
     assert.equal(problems.length, 1)
     assert.match(problems[0], /^evil@1\.0\.0: declares an install script/)
+  })
+
+  test('fails for any value of hasInstallScript that is not false, not only the boolean true', () => {
+    const entry = pkg('evil', { hasInstallScript: 'true' })
+    assert.equal(checkLockfile(lockfile({ 'node_modules/evil': entry }), NO_ALLOWLIST).length, 1)
   })
 
   test('fails for a bundled package with an install script', () => {

@@ -75,9 +75,10 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
     if (path === '') continue // the project itself
     // Every package sits in the project's node_modules tree: node_modules/<name>(/node_modules/<name>)*.
     // Anything else is a workspace, a linked folder or a package placed elsewhere (e.g. src/node_modules/react,
-    // where Vite would find it first). We use none.
+    // where Vite would find it first). We use none. A link entry is a symlink even under node_modules: npm reads its
+    // `resolved` as a folder path, never as a tarball URL, so it is rejected whatever else it says.
     const folders = path.startsWith('node_modules/') ? path.slice('node_modules/'.length).split('/node_modules/') : []
-    if (folders.length === 0 || !folders.every((folder) => PACKAGE_NAME.test(folder))) {
+    if (folders.length === 0 || !folders.every((folder) => PACKAGE_NAME.test(folder)) || entry.link !== undefined) {
       problems.push(`${path}: not a package folder in the project's node_modules (workspace, link or other place)`)
       continue
     }
