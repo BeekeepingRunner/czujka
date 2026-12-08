@@ -115,8 +115,9 @@ image updates (nginx, JRE, PostGIS) and frontend runtime library updates (MapLib
 
 For npm, CI also checks the supply chain ([ADR-0007](docs/adr/0007-npm-supply-chain-checks.md)):
 `frontend/.npmrc` still has only `ignore-scripts=true`, every package is the npm registry tarball of its own name
-and version with a sha512 hash, no package or version outside the allowlist declares an install script
-(`frontend/scripts/check-supply-chain.mjs`), every installed package has a valid registry signature
+and version with a sha512 hash, no package or version outside the allowlists declares an install script or is
+installed under another name as an npm alias (`frontend/scripts/check-supply-chain.mjs`,
+[ADR-0008](docs/adr/0008-npm-alias-allowlist.md)), every installed package has a valid registry signature
 (`npm audit signatures`), and the PR adds no dependency with a known vulnerability (`dependency-review`).
 
 What CI does **not** cover, and is worth a look:
@@ -124,8 +125,9 @@ What CI does **not** cover, and is worth a look:
 - **The supply-chain rules** in CLAUDE.md ("Dependencies and supply chain", ADR-0006): actions keep a full SHA
   with a matching version comment, images keep a digest, and `distributionSha256Sum` matches the new Gradle
   version. If the install-script check fails, a package started shipping an install script. That is a red flag
-  even though the script will not run: find out why before adding it to the allowlist.
-- **A change to the checks themselves** (`check-supply-chain.mjs`, its allowlist, the CI steps): a PR that
+  even though the script will not run: find out why before adding it to the allowlist. The same goes for a
+  new npm alias: check which dependency asks for it and that it points to the package it claims.
+- **A change to the checks themselves** (`check-supply-chain.mjs`, its allowlists, the CI steps): a PR that
   weakens them needs a reason, and should not arrive together with the dependency change it would let through.
   The same goes for npm settings outside `.npmrc`, which the script cannot see: flags such as
   `--ignore-scripts=false` or `--registry`, and `NPM_CONFIG_*` variables, in `ci.yml` or the frontend Dockerfile.
