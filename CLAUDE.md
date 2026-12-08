@@ -57,10 +57,11 @@ Every dependency that is added or changed, by hand or by Dependabot, keeps these
   `./gradlew wrapper --gradle-version <v> --gradle-distribution-sha256-sum <sha>`, using the SHA-256 Gradle
   publishes (`https://services.gradle.org/distributions/gradle-<v>-bin.zip.sha256`). `distributionSha256Sum` stays.
 - **npm** installs with `npm ci` and `ignore-scripts=true` stays in `frontend/.npmrc`. Never work around it
-  (`--ignore-scripts=false`, `npm rebuild`). A package that needs an install script is a decision for the user,
-  made in its own PR. CI enforces this with `frontend/scripts/check-supply-chain.mjs`
-  ([ADR-0007](docs/adr/0007-npm-supply-chain-checks.md); run it locally with `node scripts/check-supply-chain.mjs`);
-  never weaken that check or extend its allowlist to make a PR pass.
+  (`--ignore-scripts=false`, `npm rebuild`). A package that needs an install script, or an npm alias, is a
+  decision for the user, made in its own PR. CI enforces this with `frontend/scripts/check-supply-chain.mjs`
+  ([ADR-0007](docs/adr/0007-npm-supply-chain-checks.md), [ADR-0008](docs/adr/0008-npm-alias-allowlist.md); run it
+  locally with `node scripts/check-supply-chain.mjs`); never weaken that check or extend its allowlists to make a PR
+  pass.
 - **A new dependency**, chosen by hand: check it is the real package (exact name, publisher, source repository),
   not a look-alike. Prefer a release at least 5 days old, like the Dependabot cooldown, and fewer dependencies
   over more. Commit the lockfile change.

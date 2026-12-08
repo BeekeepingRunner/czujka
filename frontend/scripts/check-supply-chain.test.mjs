@@ -194,9 +194,10 @@ describe('checkLockfile: where packages come from', () => {
     assert.equal(checkLockfile(lockfile({ 'node_modules/a': pkg('a', { resolved: other }) })).length, 1)
   })
 
-  test('fails for an npm alias', () => {
-    const problems = checkLockfile(lockfile({ 'node_modules/react': pkg('evil', { name: 'evil' }) }))
-    assert.ok(problems.some((p) => p.includes('npm alias')))
+  test('fails for an npm alias that is not on the allowlist', () => {
+    const problems = checkLockfile(lockfile({ 'node_modules/react': pkg('evil', { name: 'evil' }) }), NO_ALLOWLIST)
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /^react@1\.0\.0: installs the package "evil" under another name \(npm alias\)/)
   })
 
   test('fails without a sha512 integrity hash', () => {
@@ -362,6 +363,62 @@ describe('checkLockfile: where packages come from', () => {
   })
 })
 
+describe('checkLockfile: npm aliases', () => {
+  // As npm writes it for @isaacs/cliui (a dependency of glob), "string-width-cjs": "npm:string-width@^4.2.0";
+  // resolved and integrity are those the registry publishes for string-width 4.2.3
+  const alias = {
+    name: 'string-width',
+    version: '4.2.3',
+    resolved: 'https://registry.npmjs.org/string-width/-/string-width-4.2.3.tgz',
+    integrity: 'sha512-wKyQRQpjJ0sIp62ErSZdGsjMJWsap5oRNihHhu6G7JVO/9jIB6UyevL+tXuOqrng8j/cxKTWyWUwvSTriiZz/g==',
+  }
+  const aliases = new Map([['string-width-cjs', { name: 'string-width', version: '4.2.3', reason: 'test' }]])
+  const check = (entry, path = 'node_modules/string-width-cjs') =>
+    checkLockfile(lockfile({ [path]: entry }), NO_ALLOWLIST, aliases)
+
+  test('passes for an allowed alias, also when nested', () => {
+    assert.deepEqual(check(alias), [])
+    assert.deepEqual(check(alias, 'node_modules/@isaacs/cliui/node_modules/string-width-cjs'), [])
+  })
+
+  test('fails for an allowed alias at another version', () => {
+    // 4.2.3-1 starts like the reviewed version: the versions must be equal, not one a prefix of the other
+    for (const version of ['4.2.4', '4.2.3-1']) {
+      const resolved = `https://registry.npmjs.org/string-width/-/string-width-${version}.tgz`
+      const problems = check({ ...alias, version, resolved })
+      assert.equal(problems.length, 1, version)
+      assert.match(problems[0], /reviewed: string-width@4\.2\.3/)
+    }
+  })
+
+  test('fails for an allowed folder name that installs another package', () => {
+    const entry = { ...alias, name: 'evil', resolved: 'https://registry.npmjs.org/evil/-/evil-4.2.3.tgz' }
+    const problems = check(entry)
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /npm alias/)
+  })
+
+  test('fails for an allowed alias resolved from another tarball than the aliased package', () => {
+    for (const resolved of [
+      'https://registry.npmjs.org/string-width-cjs/-/string-width-cjs-4.2.3.tgz',
+      'https://evil.example/string-width/-/string-width-4.2.3.tgz',
+    ]) {
+      const problems = check({ ...alias, resolved })
+      assert.equal(problems.length, 1, resolved)
+      assert.match(problems[0], /resolved from/)
+    }
+  })
+
+  test('fails for an alias whose package name is not a package name', () => {
+    // The name goes into the tarball URL, so it must not walk to another path there
+    for (const name of ['../evil', 'a/../../evil', '', 42]) {
+      const problems = check({ ...alias, name })
+      assert.equal(problems.length, 1, String(name))
+      assert.match(problems[0], /not a package name/)
+    }
+  })
+})
+
 describe('checkLockfile: install scripts', () => {
   const allowlist = new Map([['fsevents', { version: '1.0.0', reason: 'test' }]])
 
@@ -389,9 +446,18 @@ describe('checkLockfile: install scripts', () => {
   })
 
   test('fails for another package installed under the allowed name', () => {
+    // Even with the alias allowed, the install script is checked for evil, the package actually installed
     const entry = pkg('evil', { name: 'evil', hasInstallScript: true })
-    const problems = checkLockfile(lockfile({ 'node_modules/fsevents': entry }), allowlist)
-    assert.ok(problems.some((p) => p.includes('npm alias')))
+    const aliases = new Map([['fsevents', { name: 'evil', version: '1.0.0', reason: 'test' }]])
+    const problems = checkLockfile(lockfile({ 'node_modules/fsevents': entry }), allowlist, aliases)
+    assert.equal(problems.length, 1)
+    assert.match(problems[0], /^fsevents@1\.0\.0: declares an install script/)
+  })
+
+  test('passes for an allowed alias of an allowed package', () => {
+    const entry = pkg('fsevents', { name: 'fsevents', hasInstallScript: true })
+    const aliases = new Map([['fsevents-old', { name: 'fsevents', version: '1.0.0', reason: 'test' }]])
+    assert.deepEqual(checkLockfile(lockfile({ 'node_modules/fsevents-old': entry }), allowlist, aliases), [])
   })
 
   test('fails for a package that is not on the allowlist, also when nested', () => {
