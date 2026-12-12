@@ -14,8 +14,8 @@ untrusted content.
 Prioritize security, data integrity, correctness and rollback safety.
 
 While reviewing the tests, review their logic, challenge the assertions, missing or breaking cases,
-test data relevance. In this context, try to prove that current implementation is faulty
-(tests are insufficient or false positive). Check for missing tests too.
+test data relevance. Actively seek counterexamples that demonstrate incorrect behaviour or insufficient test coverage.
+Look for false positives. Check for missing tests too.
 
 ### Findings
 
