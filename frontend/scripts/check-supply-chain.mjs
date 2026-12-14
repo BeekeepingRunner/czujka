@@ -6,8 +6,8 @@
 // 1. `.npmrc` keeps `ignore-scripts=true` and sets nothing else (a `registry=` line could send installs elsewhere).
 // 2. package-lock.json is the lockfile npm uses (no npm-shrinkwrap.json, which npm would prefer).
 // 3. Every package in package-lock.json is the npm registry tarball of its own name and version, with a sha512
-//    integrity hash, and no npm alias installs a package under another name. The hash only proves we get the file
-//    the lockfile names, so the lockfile must name the right file.
+//    integrity hash, and no npm alias installs a package under another name unless that alias is on the allowlist
+//    below. The hash only proves we get the file the lockfile names, so the lockfile must name the right file.
 // 4. No package declares an install script unless that package and version are on the allowlist below. The
 //    script would not run, but a package that starts shipping one is a classic sign of a hijacked release: a
 //    person should look first.
@@ -29,6 +29,14 @@ export const ALLOWED_INSTALL_SCRIPTS = new Map([
     },
   ],
 ])
+
+// npm aliases allowed in the lockfile: folder name -> the package and version it installs, with the reason. An alias
+// ("string-width-cjs": "npm:string-width@^4.2.0") puts a package in a folder of another name, which is also how a
+// hostile lockfile would hide one, so each alias is a reviewed decision in a PR of its own
+// (docs/adr/0008-npm-alias-allowlist.md). A new version of the aliased package is flagged as well. Today we have
+// none. An entry looks like:
+//   ['string-width-cjs', { name: 'string-width', version: '4.2.3', reason: 'CommonJS copy for @isaacs/cliui (glob)' }]
+export const ALLOWED_ALIASES = new Map()
 
 // The only setting allowed in .npmrc, and its required value.
 const REQUIRED_NPMRC = new Map([['ignore-scripts', 'true']])
@@ -68,7 +76,11 @@ export function checkNpmrc(text) {
 }
 
 /** Returns a list of problems found in a parsed package-lock.json (lockfileVersion 2 or 3). */
-export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_SCRIPTS) {
+export function checkLockfile(
+  lockfile,
+  allowedInstallScripts = ALLOWED_INSTALL_SCRIPTS,
+  allowedAliases = ALLOWED_ALIASES,
+) {
   if (!lockfile.packages) return ['package-lock.json: no "packages" section (lockfileVersion 2 or 3 expected)']
   const problems = []
   for (const [path, entry] of Object.entries(lockfile.packages)) {
@@ -89,16 +101,30 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
       continue
     }
     const id = `${name}@${entry.version}`
-    // An npm alias ("react": "npm:other@1") installs another package under this name. We use none.
-    if (entry.name !== undefined && entry.name !== name) {
-      problems.push(`${id}: installs the package "${entry.name}" under another name (npm alias)`)
+    // The package actually installed: npm writes `name` only for an alias ("react": "npm:other@1"), which installs
+    // another package under the folder name. Its name goes into the tarball URL, so it must be a plain package name.
+    const pkgName = entry.name ?? name
+    if (typeof pkgName !== 'string' || !PACKAGE_NAME.test(pkgName)) {
+      problems.push(`${id}: installs "${pkgName}", which is not a package name`)
+      continue
+    }
+    if (pkgName !== name) {
+      const allowed = allowedAliases.get(name)
+      if (!allowed || allowed.name !== pkgName || allowed.version !== entry.version) {
+        problems.push(
+          `${id}: installs the package "${pkgName}" under another name (npm alias), and this alias is not on the ` +
+            'allowlist' +
+            (allowed ? ` (reviewed: ${allowed.name}@${allowed.version})` : '') +
+            '. Find out why before merging; if it is legitimate, update ALLOWED_ALIASES in a PR of its own.',
+        )
+      }
     }
     // Bundled packages ship inside another package's tarball, so npm writes no resolved or integrity for them, and
     // only then may they be missing. bundleDependencies and inBundle are lockfile text too, and when the tarball
     // lacks a "bundled" package npm fetches it on its own from `resolved`. So whatever is written is always checked.
     const bundled = entry.inBundle === true && isUnderBundlingPackage(lockfile.packages, path)
-    // The exact tarball of this name and version, so the lockfile cannot put another package in this folder.
-    const tarball = `${REGISTRY}${name}/-/${name.split('/').pop()}-${entry.version}.tgz`
+    // The exact tarball of this package and version, so the lockfile cannot put another package in this folder.
+    const tarball = `${REGISTRY}${pkgName}/-/${pkgName.split('/').pop()}-${entry.version}.tgz`
     if (!(bundled && entry.resolved === undefined) && entry.resolved !== tarball) {
       problems.push(`${id}: resolved from "${entry.resolved ?? '(nothing)'}", expected ${tarball}`)
     }
@@ -106,7 +132,8 @@ export function checkLockfile(lockfile, allowedInstallScripts = ALLOWED_INSTALL_
       problems.push(`${id}: integrity is not a single complete sha512 hash ("${entry.integrity ?? '(nothing)'}")`)
     }
     if (entry.hasInstallScript) {
-      const allowed = allowedInstallScripts.get(name)
+      // By the package actually installed, so an alias cannot borrow the entry of the package its folder is named after
+      const allowed = allowedInstallScripts.get(pkgName)
       if (!allowed || allowed.version !== entry.version) {
         problems.push(
           `${id}: declares an install script and this version is not on the allowlist` +
