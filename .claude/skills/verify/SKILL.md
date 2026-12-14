@@ -8,17 +8,17 @@ description: Check the tests in a Czujka change before calling it done or openin
 CI already runs the build, lint, type checks, tests and smoke test, so do not repeat them. This skill answers what
 CI cannot: **would the tests catch it if this change were wrong?**
 
-The rules are in [REVIEW.md](../../../REVIEW.md): "Test quality and effectiveness" and its "Signs of a weakened
-test", and the "What to check" sections for what each kind of change must get right. This file is only the
-procedure. Anything else you run or check is up to you, guided by CLAUDE.md and REVIEW.md. You report; you do not
-fix, unless the user asks.
+The rules are in [REVIEW.md](../../../REVIEW.md). "Tests" and its "Signs of a weakened test" say what makes a test
+weak or missing, the other "What to check" sections say what each kind of change must get right, and "Findings"
+says how to label and write what you find. This file is only the procedure. Anything else you run or check is up
+to you, guided by CLAUDE.md and REVIEW.md. You report; you do not fix, unless the user asks.
 
 ## 1. Read the change
 
 ```bash
 git fetch origin main --quiet
 base=$(git merge-base HEAD origin/main)
-git status --short              # uncommitted and untracked files are part of the change (ignore the user's .vscode/)
+git status --short              # uncommitted and untracked files are part of the change, apart from editor folders such as .vscode/
 git diff "$base" --stat
 git diff "$base"
 ```
@@ -35,14 +35,13 @@ each hit in context before reporting it, and look for its reason in the PR text 
 
 ## 3. Match behaviour to tests
 
-For each item on the list from step 1, name the test that checks it, or record a gap. A new test counts only if it
-would fail against the old code, and if its expected value does not come from the implementation.
+For each item on the list from step 1, name the test that checks it, or record a gap. A test only counts if it meets
+"Tests" in REVIEW.md.
 
 ## 4. Prove it where it matters
 
 For the riskiest behaviour, or when you can't tell how strong a test is, plant one plausible bug and run only the
-test that should catch it. The bug could be a flipped comparison, swapped `lon`/`lat`, a dropped filter or an
-off-by-one at a boundary.
+test that should catch it (examples of bugs are in "Tests" in REVIEW.md).
 
 ```bash
 cd backend && ./gradlew test --tests 'pl.czujka.event.BoundingBoxTest'     # needs Docker for Testcontainers
@@ -78,4 +77,4 @@ Change: <branch> vs main (<base short sha>), <what it does in one line>
 What you did not look at or could not confirm, and why.
 ```
 
-**PASS** means there are no Blocker findings. Never call a behaviour covered unless you found the test.
+Label and write findings as "Findings" in REVIEW.md says. **PASS** means there are no Blocker findings. Never call a behaviour covered unless you found the test.

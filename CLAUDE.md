@@ -38,20 +38,24 @@ Guidance for AI coding agents (and humans) working on Czujka. Product context: [
 - Keep code simple and readable. Prefer records, constructor injection and package-private visibility.
 - External text is untrusted: never render it as HTML in the frontend.
 - Schema changes go through a new Flyway migration (`V<n>__description.sql`). Never edit an applied one.
-- Workflow: one branch + PR per change, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:` …).
-  CI must be green before merging.
-- Before opening a PR that changes code or tests, check it in this order:
+- Record significant technical decisions as a new ADR. Like an applied migration, an accepted ADR is never
+  edited: a later decision that extends, changes or supersedes it is a new ADR that links back to it. Older
+  ADRs never link forward.
+
+## Workflow
+
+- One branch and one PR per change (see "Rollback" in REVIEW.md), with Conventional Commits (`feat:`, `fix:`,
+  `docs:`, `chore:` …).
+- Before opening a PR that changes code or tests, check it in this order. Changes to docs or instruction files only
+  skip both steps.
   1. `/code-review medium`, before the first push, and fix what it finds. With no target it reviews the commits
      ahead of the branch's upstream plus uncommitted changes, so after a push it sees only unpushed commits. It
      follows CLAUDE.md and the REVIEW.md on `origin/main`, so a REVIEW.md change in the same PR does not apply yet.
   2. `/verify` ([.claude/skills/verify](.claude/skills/verify/SKILL.md)) on the final state, after the fixes. CI runs
-     the checks; `/verify` looks for tests that were weakened to pass and behaviour that no test covers. Put its
-     result in the PR's "How it was tested" section.
-
-  Changes to docs or instruction files only skip both.
-- Record significant technical decisions as a new ADR. Like an applied migration, an accepted ADR is never
-  edited: a later decision that extends, changes or supersedes it is a new ADR that links back to it. Older
-  ADRs never link forward.
+     the build and tests; `/verify` looks for tests that were weakened to pass and behaviour that no test covers.
+- The PR description follows `.github/pull_request_template.md`: What, Why, How it was tested (with the `/verify`
+  result) and Rollback. `gh pr create --body` skips the template, so write those sections yourself.
+- CI must be green before merging.
 
 ## Dependencies and supply chain
 
