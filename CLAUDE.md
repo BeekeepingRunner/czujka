@@ -24,6 +24,10 @@ Guidance for AI coding agents (and humans) working on Czujka. Product context: [
 | Whole stack | `docker compose up --build`, then open http://localhost:8080 |
 | Smoke test against the running stack (first time: `npx playwright install chromium`) | `cd frontend && npm run test:e2e` |
 
+Before calling a change done or opening a PR, run `/verify` ([.claude/skills/verify](.claude/skills/verify/SKILL.md)).
+It runs the checks the changed files need, inspects the diff for weakened tests and suppressed checks, and reports
+pass/fail with evidence for the PR's "How it was tested" section.
+
 ## How to add a new data source
 
 1. Create a sub-package `pl.czujka.ingestion.<source>` with a `@Component` class implementing `EventSource`.
