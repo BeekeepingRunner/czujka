@@ -42,7 +42,8 @@ jobs:
           java-version: 25
           # Caches ~/.gradle (dependencies + wrapper) with the open-source actions/cache
           cache: gradle
-      # Testcontainers uses the Docker engine preinstalled on GitHub runners
+      # Testcontainers uses the Docker engine preinstalled on GitHub runners. Gradle verifies every dependency
+      # against gradle/verification-metadata.xml and the committed keyring (docs/adr/0009-gradle-dependency-verification.md)
       - run: ./gradlew build
 
   frontend:
