@@ -36,8 +36,13 @@ Review tests as critically as production code.
 - Look for tests that pass despite incorrect behaviour,
   including weak assertions, excessive mocking and
   expected values derived from the implementation itself.
+  See "Signs of a weakened test" below.
 - Identify missing coverage for boundary conditions,
   invalid inputs, failure scenarios and relevant edge cases.
+  The sections under "What to check" name what breaks quietly
+  in this project (coordinate order, `ends_at`, `400` vs `500`,
+  a stable `externalId`, untrusted text). Each rule that a
+  change touches needs a test that would fail if it broke.
 - Actively seek counterexamples that demonstrate incorrect
   behaviour or insufficient test coverage.
 - Consider plausible implementation defects and verify
@@ -46,6 +51,27 @@ Review tests as critically as production code.
 When reporting a test deficiency, provide a concrete failure
 scenario and suggest a test that would expose it.
 Distinguish confirmed defects from potential coverage gaps.
+
+The `/verify` skill ([.claude/skills/verify](.claude/skills/verify/SKILL.md)) runs this check on a branch before
+its PR is opened.
+
+#### Signs of a weakened test
+
+These are changes that make a check pass without the code being right. Each one needs a reason in the PR.
+
+- **Fewer tests:** removed `@Test`, `@ParameterizedTest`, `it(` or `test(` cases, deleted test files, fewer
+  parameterized cases.
+- **Tests switched off:** `@Disabled`, `assumeTrue`/`assumeFalse`, `.skip`, `.todo`, a stray `.only`, or a test
+  excluded in `build.gradle.kts` (`exclude`, `filter`, `ignoreFailures`).
+- **Looser assertions:** an exact value replaced by `isNotNull`, `isNotEmpty`, `toBeTruthy`, `toBeDefined` or
+  "greater than 0". `isEqualTo` turned into `contains`. An `assertThat` or `expect` with no matcher. A removed
+  `verify(...)`, `assertThrows` or status check.
+- **Expected values bent to the output:** an expected value changed in the same PR as the code it tests, with
+  no change in the requirement that explains it. This is a blocker.
+- **Easier test data:** edge cases removed, or fixtures in `src/test/resources/<source>/` edited by hand instead
+  of replaced with a new saved sample.
+- **More mocking:** a real dependency replaced with a mock (see "Code quality" for PostGIS).
+- **More slack:** raised timeouts, added `retries`, `forbidOnly` changed, or a sleep added to hide a race.
 
 ## What to check
 
