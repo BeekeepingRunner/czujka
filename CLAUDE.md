@@ -25,8 +25,7 @@ Guidance for AI coding agents (and humans) working on Czujka. Product context: [
 | Smoke test against the running stack (first time: `npx playwright install chromium`) | `cd frontend && npm run test:e2e` |
 
 Before calling a change done or opening a PR, run `/verify` ([.claude/skills/verify](.claude/skills/verify/SKILL.md)).
-It runs the checks the changed files need, inspects the diff for weakened tests and suppressed checks, and reports
-pass/fail with evidence for the PR's "How it was tested" section.
+CI runs the checks; `/verify` reads the diff for tests that were weakened to pass and for behaviour no test covers.
 
 ## How to add a new data source
 
