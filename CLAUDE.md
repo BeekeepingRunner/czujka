@@ -24,9 +24,6 @@ Guidance for AI coding agents (and humans) working on Czujka. Product context: [
 | Whole stack | `docker compose up --build`, then open http://localhost:8080 |
 | Smoke test against the running stack (first time: `npx playwright install chromium`) | `cd frontend && npm run test:e2e` |
 
-Before calling a change done or opening a PR, run `/verify` ([.claude/skills/verify](.claude/skills/verify/SKILL.md)).
-CI runs the checks; `/verify` reads the diff for tests that were weakened to pass and for behaviour no test covers.
-
 ## How to add a new data source
 
 1. Create a sub-package `pl.czujka.ingestion.<source>` with a `@Component` class implementing `EventSource`.
@@ -43,6 +40,15 @@ CI runs the checks; `/verify` reads the diff for tests that were weakened to pas
 - Schema changes go through a new Flyway migration (`V<n>__description.sql`). Never edit an applied one.
 - Workflow: one branch + PR per change, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:` …).
   CI must be green before merging.
+- Before opening a PR that changes code or tests, check it in this order:
+  1. `/code-review medium`, before the first push, and fix what it finds. With no target it reviews the commits
+     ahead of the branch's upstream plus uncommitted changes, so after a push it sees only unpushed commits. It
+     follows CLAUDE.md and the REVIEW.md on `origin/main`, so a REVIEW.md change in the same PR does not apply yet.
+  2. `/verify` ([.claude/skills/verify](.claude/skills/verify/SKILL.md)) on the final state, after the fixes. CI runs
+     the checks; `/verify` looks for tests that were weakened to pass and behaviour that no test covers. Put its
+     result in the PR's "How it was tested" section.
+
+  Changes to docs or instruction files only skip both.
 - Record significant technical decisions as a new ADR. Like an applied migration, an accepted ADR is never
   edited: a later decision that extends, changes or supersedes it is a new ADR that links back to it. Older
   ADRs never link forward.
