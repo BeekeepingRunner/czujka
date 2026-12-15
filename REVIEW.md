@@ -50,21 +50,26 @@ does not establish a production defect.
 ## What to check
 
 Apply the relevant sections below and check [coding conventions](CLAUDE.md#conventions)
-where they affect the change.
+where they affect the change. Check whether the diff invalidates documentation
+or agent instructions. Flag any weakening of established requirements that
+lacks explicit justification.
 
 ### Ingestion
 
-Follow the [source setup](CLAUDE.md#how-to-add-a-new-data-source). Verify reuse
-terms and rate limits against the provider reference in the PR. Re-fetching the same
-`(source, externalId)` updates one event. Different sources may share an ID.
-Bound connect and read times, isolate failing sources, and log and skip malformed
-records without losing the batch.
+- Keep the source catalogue current. Check the provider terms cited in the PR
+  for permission to reuse data and verify compliance with rate limits.
+- Fetching the same event again updates it without creating a duplicate.
+  Identical IDs from different sources must remain distinct.
+- Bound connection and read times. A slow or failing source must not prevent
+  others from being processed. Each source can be disabled independently.
+- Log and skip malformed records without losing the rest of the batch.
+- Test integrations against representative saved responses. Never call live APIs in tests.
 
 ### Geography, time and SQL
 
-- Check coordinate order at each boundary with unequal values. The `ThreatEvent`
-  constructor takes latitude first. PostGIS points, envelopes, GeoJSON and `bbox`
-  use longitude first. Use SRID 4326 for geometries.
+- Verify coordinate order at each mapping boundary. GeoJSON, PostGIS points
+  and `bbox` use longitude before latitude. Check a known location with unequal
+  coordinates against an independent reference. Use SRID 4326 for geometries.
 - Use `Instant` and `TIMESTAMPTZ`. Format only in the UI. Active events include
   null end times and exclude events ending at or before now.
 - Bind SQL values with named parameters. Limit lists and index new filter and
@@ -73,14 +78,14 @@ records without losing the batch.
 
 ### API and UI
 
-- Keep [frontend types](frontend/src/api/events.ts) in sync with JSON changes
-  in the same PR. Invalid input returns HTTP 400 with an RFC 9457 problem body.
+- Update frontend types in the same PR as the corresponding JSON changes.
+  Invalid input returns HTTP 400 with an RFC 9457 problem body.
 - Render external text as plain text. Allow only HTTP(S) source links with
   `rel="noopener noreferrer"`. Keep the disclaimer that Czujka is unofficial.
   Show sources and uncertainty. Keep the user's location in the browser.
 - Look for browser evidence of changed interactions, including major UI library
-  upgrades. Check what the [smoke test](frontend/e2e/smoke.spec.ts) exercises
-  before relying on it for popups or real map tiles.
+  upgrades. Check what the smoke tests exercise before relying on them for
+  popups or real map tiles.
 
 ### Rollback
 

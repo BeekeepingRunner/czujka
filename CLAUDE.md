@@ -30,9 +30,17 @@ Use the [PR template](.github/pull_request_template.md). Include test evidence,
 limits and rollback. Require passing applicable [CI](.github/workflows/ci.yml)
 jobs before merge. Distinguish intentional skips from checks that could not run.
 
+## Maintaining project guidance
+
+When a change makes documentation or agent instructions inaccurate, update the
+affected guidance or identify the mismatch in the PR. Keep instructions focused
+on durable decisions, required behaviour and operational constraints.
+Avoid turning incidental implementation details into conventions. Never weaken
+a requirement just to accommodate the implementation.
+
 ## Conventions
 
-- Organise the Spring Boot backend by feature under `pl.czujka`. Prefer records,
+- Organise the Spring Boot backend by feature. Prefer records,
   constructor injection and package-private visibility. Match nearby React and TypeScript code.
 - Use a new Flyway `V<n>__description.sql` for every schema change. Never edit applied migrations.
 - Record significant decisions, including new services, modules or frameworks, in a new
@@ -52,14 +60,6 @@ Use the toolchain versions in [CI](.github/workflows/ci.yml). Run commands in th
 | `frontend/` | Test dependency checks | `node --test "scripts/*.test.mjs"` |
 | Root | Run the stack | `docker compose up --build` |
 | `frontend/` | Smoke-test the running stack | `npm run test:e2e` (first install Chromium with `npx playwright install chromium`) |
-
-## How to add a new data source
-
-Implement `EventSource` as a component in `pl.czujka.ingestion.<source>`.
-Map to `ThreatEvent`. Gate it with `@ConditionalOnBooleanProperty` and
-`czujka.sources.<source>.enabled` in `application.yaml`. Update the catalogue in
-[VISION](docs/VISION.md) and cite reuse terms in the PR. Test against saved samples
-in `src/test/resources/<source>/`. Never call live APIs in tests.
 
 ## Dependencies and supply chain
 
