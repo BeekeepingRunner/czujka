@@ -1,69 +1,79 @@
-# CLAUDE.md
+# Working on Czujka
 
-Guidance for AI coding agents (and humans) working on Czujka. Product context: [docs/VISION.md](docs/VISION.md). Reviewing a PR: [REVIEW.md](REVIEW.md).
+For review-only tasks, use [REVIEW.md](REVIEW.md) from the PR base and stop after
+reporting. The workflow below is for authors.
 
-## Repository layout
+## Workflow
 
-- `backend/` — Spring Boot 4.1, Java 25, Gradle (Kotlin DSL). Package-by-feature under `pl.czujka`:
-  - `event/` — `ThreatEvent` domain record, `EventRepository` (JdbcClient + PostGIS SQL), REST controller
-  - `ingestion/` — `EventSource` interface, `IngestionScheduler`, one sub-package per source (e.g. `mock/`)
-  - `common/` — cross-cutting code (error handling)
-- `frontend/` — React 19, Vite 8, TypeScript, MapLibre GL JS 6, TanStack Query
-  - `src/api/` — backend types and fetching hooks, `src/map/` — map component and helpers
-- `docs/` — vision, roadmap, ADRs (`docs/adr/NNNN-title.md`)
-- `compose.yaml` — the full stack: PostGIS, backend, frontend (nginx)
+Use Conventional Commits and one branch and PR per independently reversible change.
+Keep feature work, unrelated refactors and dependency upgrades separate.
 
-## Commands
+1. Start with the requested behaviour and acceptance criteria. Consult the
+   [vision](docs/VISION.md) and [roadmap](docs/ROADMAP.md) when scope is unclear.
+   Read the [checks](REVIEW.md#what-to-check) relevant to the change.
+2. Add or update [tests](REVIEW.md#tests) for changed behaviour. Run affected
+   checks and verify UI changes in a browser.
+3. Before the first push, refresh the target branch and review the full diff.
+   In Claude Code, use `/code-review medium origin/main...HEAD` for committed
+   work, substituting the actual target. Inspect pending changes separately.
+   If the command is unavailable or uses a different branch's rules, apply
+   the target's review guide directly.
+4. Evaluate findings before editing. Fix confirmed issues, rerun affected checks
+   and review subsequent changes. Before opening or updating a code or test PR,
+   audit the final tests with [/check-tests](.claude/skills/check-tests/SKILL.md)
+   or follow its procedure manually.
 
-| Task | Command |
-|---|---|
-| Backend build + tests (needs Docker for Testcontainers) | `cd backend && ./gradlew build` |
-| Backend dev run with a throwaway PostGIS container | `cd backend && ./gradlew bootTestRun` |
-| Frontend dev server (proxies `/api` to :8080) | `cd frontend && npm run dev` |
-| Frontend checks | `cd frontend && npm run lint && npm run format:check && npm test && npm run build` |
-| Whole stack | `docker compose up --build`, then open http://localhost:8080 |
-| Smoke test against the running stack (first time: `npx playwright install chromium`) | `cd frontend && npm run test:e2e` |
+For prose-only changes, including agent guidance, replace steps 2–4 with a
+check of affected links, commands and cross-references.
 
-## How to add a new data source
-
-1. Create a sub-package `pl.czujka.ingestion.<source>` with a `@Component` class implementing `EventSource`.
-2. Map the external data to `ThreatEvent`. `externalId` must be stable so re-fetching updates the event.
-3. Make it switchable with `@ConditionalOnBooleanProperty("czujka.sources.<source>.enabled")` and add the
-   property to `application.yaml`.
-4. Test the mapping with a saved sample response under `src/test/resources/<source>/`. Tests never call real APIs.
-5. Update the source table in `docs/VISION.md`.
+Use the [PR template](.github/pull_request_template.md). Include test evidence,
+limits and rollback. Require passing applicable [CI](.github/workflows/ci.yml)
+jobs before merge. Distinguish intentional skips from checks that could not run.
 
 ## Conventions
 
-- Keep code simple and readable. Prefer records, constructor injection and package-private visibility.
-- External text is untrusted: never render it as HTML in the frontend.
-- Schema changes go through a new Flyway migration (`V<n>__description.sql`). Never edit an applied one.
-- Workflow: one branch + PR per change, Conventional Commits (`feat:`, `fix:`, `docs:`, `chore:` …).
-  CI must be green before merging.
-- Record significant technical decisions as a new ADR. Like an applied migration, an accepted ADR is never
-  edited: a later decision that extends, changes or supersedes it is a new ADR that links back to it. Older
-  ADRs never link forward.
+- Organise the Spring Boot backend by feature under `pl.czujka`. Prefer records,
+  constructor injection and package-private visibility. Match nearby React and TypeScript code.
+- Use a new Flyway `V<n>__description.sql` for every schema change. Never edit applied migrations.
+- Record significant decisions, including new services, modules or frameworks, in a new
+  [ADR](docs/adr/). Link back to previous decisions and leave accepted ADRs unchanged.
+
+## Commands
+
+Use the toolchain versions in [CI](.github/workflows/ci.yml). Run commands in the indicated directory.
+
+| Directory | Task | Command |
+| --- | --- | --- |
+| `backend/` | Build and test with Docker for Testcontainers | `./gradlew build` |
+| `backend/` | Develop against disposable PostGIS | `./gradlew bootTestRun` |
+| `frontend/` | Check and install dependencies | `node scripts/check-supply-chain.mjs && npm ci && npm audit signatures` |
+| `frontend/` | Develop | `npm run dev` |
+| `frontend/` | Check | `npm run lint && npm run format:check && npm test && npm run build` |
+| `frontend/` | Test dependency checks | `node --test "scripts/*.test.mjs"` |
+| Root | Run the stack | `docker compose up --build` |
+| `frontend/` | Smoke-test the running stack | `npm run test:e2e` (first install Chromium with `npx playwright install chromium`) |
+
+## How to add a new data source
+
+Implement `EventSource` as a component in `pl.czujka.ingestion.<source>`.
+Map to `ThreatEvent`. Gate it with `@ConditionalOnBooleanProperty` and
+`czujka.sources.<source>.enabled` in `application.yaml`. Update the catalogue in
+[VISION](docs/VISION.md) and cite reuse terms in the PR. Test against saved samples
+in `src/test/resources/<source>/`. Never call live APIs in tests.
 
 ## Dependencies and supply chain
 
-Every dependency that is added or changed, by hand or by Dependabot, keeps these protections
-([ADR-0006](docs/adr/0006-dependency-supply-chain.md)):
+Follow [ADR-0006](docs/adr/0006-dependency-supply-chain.md) for manual and automated updates.
 
-- **GitHub Actions** use a full commit SHA with the exact version in a comment:
-  `uses: actions/checkout@<40-character sha> # v7.0.1`. Never a tag (`@v7`) or a branch.
-- **Docker images** (Dockerfiles and `compose.yaml`) use tag and digest: `node:26-alpine@sha256:<digest>`, where the
-  digest is the multi-arch index digest of that tag. Never `latest` and never a tag alone.
+- Pin actions to full commit SHAs with matching version comments and images to
+  versioned tags with multi-arch index digests.
 - **Gradle** is upgraded with
   `./gradlew wrapper --gradle-version <v> --gradle-distribution-sha256-sum <sha>`, using the SHA-256 Gradle
   publishes (`https://services.gradle.org/distributions/gradle-<v>-bin.zip.sha256`). `distributionSha256Sum` stays.
 - **npm** installs with `npm ci` and `ignore-scripts=true` stays in `frontend/.npmrc`. Never work around it
-  (`--ignore-scripts=false`, `npm rebuild`). A package that needs an install script, or an npm alias, is a
-  decision for the user, made in its own PR. CI enforces this with `frontend/scripts/check-supply-chain.mjs`
-  ([ADR-0007](docs/adr/0007-npm-supply-chain-checks.md), [ADR-0008](docs/adr/0008-npm-alias-allowlist.md); run it
-  locally with `node scripts/check-supply-chain.mjs`); never weaken that check or extend its allowlists to make a PR
-  pass.
-- **A new dependency**, chosen by hand: check it is the real package (exact name, publisher, source repository),
-  not a look-alike. Prefer a release at least 5 days old, like the Dependabot cooldown, and fewer dependencies
-  over more. Commit the lockfile change.
-- **A new place with dependencies** (a new Dockerfile, workflow or package directory) gets an entry in
-  `.github/dependabot.yml` with `cooldown: default-days: 5`.
+  or weaken checks. Changes to [install-script](docs/adr/0007-npm-supply-chain-checks.md)
+  or [alias](docs/adr/0008-npm-alias-allowlist.md) allowlists need user approval in a
+  separate PR before the dependency update.
+- Verify new packages by name, publisher and repository. Prefer fewer dependencies
+  and releases past the [Dependabot](.github/dependabot.yml) cooldown, except for
+  security fixes. Cover new dependency locations with the same cooldown. Commit lockfile changes.
