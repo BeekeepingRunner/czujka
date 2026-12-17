@@ -70,6 +70,17 @@ Follow [ADR-0006](docs/adr/0006-dependency-supply-chain.md) for manual and autom
 - **Gradle** is upgraded with
   `./gradlew wrapper --gradle-version <v> --gradle-distribution-sha256-sum <sha>`, using the SHA-256 Gradle
   publishes (`https://services.gradle.org/distributions/gradle-<v>-bin.zip.sha256`). `distributionSha256Sum` stays.
+- **Gradle dependencies** are verified against their publishers' PGP keys (`backend/gradle/verification-metadata.xml`
+  and `verification-keyring.keys`, [ADR-0009](docs/adr/0009-gradle-dependency-verification.md)). When a bump fails
+  with "Dependency verification failed", read why:
+  - **A checksum changed for a version already listed, or a signature does not match:** stop. The file may have been
+    tampered with. Tell the user and never regenerate to get past it.
+  - **A new key, a new unsigned artifact, or a new plugin version** (the plugin marker POMs are unsigned): in
+    `backend/`, run `./gradlew --write-verification-metadata pgp,sha256 --export-keys build bootJar`. Check a new
+    key's identity on keyserver.ubuntu.com and, where the publisher documents it, its fingerprint. Widen any
+    version-pinned `trusted-key` the run adds to its group, delete the generated `verification-keyring.gpg`, and
+    commit both files on the same branch with the reason in the PR.
+  - Never add `ignored-keys` or `trusted-artifacts` entries to make a PR pass.
 - **npm** installs with `npm ci` and `ignore-scripts=true` stays in `frontend/.npmrc`. Never work around it
   or weaken checks. Changes to [install-script](docs/adr/0007-npm-supply-chain-checks.md)
   or [alias](docs/adr/0008-npm-alias-allowlist.md) allowlists need user approval in a
